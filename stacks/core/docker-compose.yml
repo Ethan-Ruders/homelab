@@ -4,6 +4,10 @@ services:
     image: 'jc21/nginx-proxy-manager:latest'
     container_name: nginx-proxy-manager
     restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
     ports:
       - '80:80'
       - '127.0.0.1:81:81'
@@ -19,6 +23,10 @@ services:
     image: adguard/adguardhome
     container_name: adguard-home
     restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
     ports:
       - '53:53/tcp'
       - '53:53/udp'

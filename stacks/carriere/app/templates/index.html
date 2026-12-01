@@ -630,6 +630,11 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 }
 
+function safeUrl(u) {
+  const s = String(u ?? "").trim();
+  return /^https?:\/\//i.test(s) ? esc(s) : "#";
+}
+
 function showToast(msg) {
   const t = document.getElementById("toast");
   t.textContent = msg;
@@ -812,7 +817,7 @@ function renderOfferRow(o) {
       </td>
       <td>
         <div class="row-actions">
-          <a class="btn" href="${esc(o.url_directe)}" target="_blank" rel="noopener">Ouvrir ↗</a>
+          <a class="btn" href="${safeUrl(o.url_directe)}" target="_blank" rel="noopener noreferrer">Ouvrir ↗</a>
           <button class="btn" onclick="openOfferDrawer(${o.id})">Fiche</button>
         </div>
       </td>
@@ -892,9 +897,9 @@ function renderCompanyRow(e, mode) {
       </td>
       <td>
         <div class="row-actions">
-          ${e.url_carrieres ? `<a href="${esc(e.url_carrieres)}" target="_blank" rel="noopener">Carrières ↗</a>` : ""}
-          ${e.site_web ? `<a href="${esc(e.site_web)}" target="_blank" rel="noopener">Site ↗</a>` : ""}
-          ${e.url_lba ? `<a href="${esc(e.url_lba)}" target="_blank" rel="noopener">LBA ↗</a>` : ""}
+          ${e.url_carrieres ? `<a href="${safeUrl(e.url_carrieres)}" target="_blank" rel="noopener noreferrer">Carrières ↗</a>` : ""}
+          ${e.site_web ? `<a href="${safeUrl(e.site_web)}" target="_blank" rel="noopener noreferrer">Site ↗</a>` : ""}
+          ${e.url_lba ? `<a href="${safeUrl(e.url_lba)}" target="_blank" rel="noopener noreferrer">LBA ↗</a>` : ""}
           ${e.nb_offres ? `<span class="badge b-alt">${e.nb_offres} offre(s)</span>` : ""}
         </div>
       </td>
@@ -1010,7 +1015,7 @@ function openOfferDrawer(id) {
       <h2>${esc(o.titre)}</h2>
       <button class="btn" onclick="closeDrawer()">Fermer</button>
     </div>
-    <div class="muted">${esc(o.entreprise_nom)} · ${esc(o.ville || "")} (${esc(o.zone)}) · <a href="${esc(o.url_directe)}" target="_blank" rel="noopener">Ouvrir l'annonce ↗</a></div>
+    <div class="muted">${esc(o.entreprise_nom)} · ${esc(o.ville || "")} (${esc(o.zone)}) · <a href="${safeUrl(o.url_directe)}" target="_blank" rel="noopener noreferrer">Ouvrir l'annonce ↗</a></div>
     <div class="field" style="display:flex; align-items:center; gap:8px;">
       <input type="checkbox" id="d-o-starred" style="width:auto;" ${o.is_starred ? "checked" : ""} />
       <label for="d-o-starred" style="margin:0; cursor:pointer; color:#facc15;">&#9733; Pointée dans ma sélection</label>

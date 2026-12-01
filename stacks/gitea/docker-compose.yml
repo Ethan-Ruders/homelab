@@ -5,6 +5,10 @@ services:
   server:
     image: gitea/gitea:latest
     container_name: gitea
+    mem_limit: 512m
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
     environment:
       - USER_UID=1000
       - USER_GID=1000

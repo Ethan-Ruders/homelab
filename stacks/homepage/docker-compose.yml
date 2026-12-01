@@ -3,6 +3,12 @@ services:
     image: ghcr.io/gethomepage/homepage:latest
     container_name: homepage
     restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     env_file:
       - .env
     environment:
@@ -10,10 +16,12 @@ services:
       - TZ=Europe/Paris
     volumes:
       - ./config:/app/config
-      - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - homelab-net
+      - socket-proxy-net
 
 networks:
   homelab-net:
+    external: true
+  socket-proxy-net:
     external: true

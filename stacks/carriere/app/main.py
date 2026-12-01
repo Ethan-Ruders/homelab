@@ -11,8 +11,19 @@ from typing import Any
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from starlette.requests import Request
+
+
+def _validate_http_url(v: str | None) -> str | None:
+    if v is None:
+        return None
+    s = v.strip()
+    if not s:
+        return ""
+    if not s.lower().startswith(("http://", "https://")):
+        raise ValueError("URL must use http:// or https://")
+    return s
 
 from .companies_sync import sync_all_companies
 from .db import db_cursor
@@ -56,6 +67,8 @@ class OfferCreate(BaseModel):
     notes: str | None = None
     is_starred: bool = False
 
+    _check_url = field_validator("url_directe")(_validate_http_url)
+
 
 class OfferPatch(BaseModel):
     statut: str | None = None
@@ -92,6 +105,8 @@ class CompanyCreate(BaseModel):
     date_relance: date | None = None
     notes: str | None = None
 
+    _check_urls = field_validator("site_web", "url_carrieres")(_validate_http_url)
+
 
 class CompanyPatch(BaseModel):
     statut: str | None = None
@@ -107,6 +122,8 @@ class CompanyPatch(BaseModel):
     spontanee_recommandee: bool | None = None
     spontanee_score: int | None = Field(default=None, ge=0, le=100)
     spontanee_raison: str | None = None
+
+    _check_urls = field_validator("site_web", "url_carrieres")(_validate_http_url)
 
 
 class ScoreItem(BaseModel):

@@ -173,20 +173,29 @@ if [ -f "/home/ethan/adguard/confdir/AdGuardHome.yaml" ]; then
     cp -a "/home/ethan/adguard/confdir/AdGuardHome.yaml" "$STAGE/adguard/AdGuardHome.yaml"
 fi
 
-# 5. Package, validate, install atomically, and prune backups older than 14 days
-TS="$(date +%Y%m%d_%H%M%S)"
-ARCHIVE_TMP="$BACKUP_DIR/.homelab_backup_${TS}.tar.gz.tmp"
-ARCHIVE_FINAL="$BACKUP_DIR/homelab_backup_${TS}.tar.gz"
+# 5. Package, validate, encrypt with age, install atomically, and prune backups older than 14 days
+AGE_PUB_FILE="/etc/homelab-backup/backup-age.pub"
+if [ ! -s "$AGE_PUB_FILE" ]; then
+    echo "ERROR: missing age public key at $AGE_PUB_FILE" >&2
+    exit 1
+fi
 
-tar -czf "$ARCHIVE_TMP" -C "$STAGE" .
+TS="$(date +%Y%m%d_%H%M%S)"
+ARCHIVE_TMP="$STAGE/homelab_backup_${TS}.tar.gz"
+ARCHIVE_AGE_TMP="$BACKUP_DIR/.homelab_backup_${TS}.tar.gz.age.tmp"
+ARCHIVE_FINAL="$BACKUP_DIR/homelab_backup_${TS}.tar.gz.age"
+
+tar -czf "$ARCHIVE_TMP" -C "$STAGE" --exclude="homelab_backup_${TS}.tar.gz" .
 tar -tzf "$ARCHIVE_TMP" > /dev/null
-mv "$ARCHIVE_TMP" "$ARCHIVE_FINAL"
+age -R "$AGE_PUB_FILE" -o "$ARCHIVE_AGE_TMP" "$ARCHIVE_TMP"
+rm -f "$ARCHIVE_TMP"
+mv "$ARCHIVE_AGE_TMP" "$ARCHIVE_FINAL"
 chown ethan:ethan "$ARCHIVE_FINAL"
 chmod 600 "$ARCHIVE_FINAL"
 
-ln -sfn "$ARCHIVE_FINAL" "$BACKUP_DIR/latest.tar.gz"
-chown -h ethan:ethan "$BACKUP_DIR/latest.tar.gz"
+ln -sfn "$ARCHIVE_FINAL" "$BACKUP_DIR/latest.tar.gz.age"
+chown -h ethan:ethan "$BACKUP_DIR/latest.tar.gz.age"
 
-find "$BACKUP_DIR" -maxdepth 1 -type f -name 'homelab_backup_*.tar.gz' -mtime +14 -delete
+find "$BACKUP_DIR" -maxdepth 1 -type f \( -name 'homelab_backup_*.tar.gz' -o -name 'homelab_backup_*.tar.gz.age' \) -mtime +14 -delete
 
 ls -lh "$ARCHIVE_FINAL"
