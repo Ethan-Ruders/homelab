@@ -28,6 +28,8 @@ def _validate_http_url(v: str | None) -> str | None:
 from .companies_sync import sync_all_companies
 from .db import db_cursor
 from .excel_export import build_workbook_bytes
+from .healthcheck import run_api_health_checks
+from .mail_ingest import fetch_unseen_alert_emails, ingest_email_offers, mark_emails_seen
 from .offers_collect import collect_all_offers, extract_stage_timing
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -37,6 +39,8 @@ DEFAULT_STAGE_MIN_WEEKS = 10
 DEFAULT_STAGE_MAX_WEEKS = 12
 DEFAULT_STAGE_START_MIN = date(2027, 5, 27)
 DEFAULT_STAGE_END_MAX = date(2027, 8, 20)
+STAGE_EXPIRE_DAYS = 40
+ALTERNANCE_EXPIRE_DAYS = 60
 
 app = FastAPI(title="Homelab Career Radar", version="1.0.0")
 
@@ -146,6 +150,50 @@ class MarkNotifiedPayload(BaseModel):
     ids: list[int] = Field(default_factory=list)
 
 
+class EmailOfferItem(BaseModel):
+    source: str = Field(default="mail:alerte", max_length=40)
+    entreprise_nom: str = Field(..., min_length=1, max_length=200)
+    titre: str = Field(..., min_length=1, max_length=300)
+    type_contrat: str = Field(..., min_length=4, max_length=20)
+    zone: str | None = Field(default=None, max_length=20)
+    ville: str | None = Field(default=None, max_length=200)
+    url_directe: str = Field(..., min_length=8, max_length=1000)
+    description: str | None = None
+    score_ia: int | None = Field(default=None, ge=0, le=100)
+    domaine_ia: str | None = Field(default=None, max_length=60)
+    resume_ia: str | None = None
+    entreprise_resume: str | None = None
+    duree_semaines_min: int | None = Field(default=None, ge=1, le=60)
+    duree_semaines_max: int | None = Field(default=None, ge=1, le=60)
+    date_debut_stage: date | None = None
+    date_fin_stage: date | None = None
+
+    _check_url = field_validator("url_directe")(_validate_http_url)
+
+
+class IngestEmailOffersPayload(BaseModel):
+    offers: list[EmailOfferItem] = Field(default_factory=list)
+    mark_seen_uids: list[str] = Field(default_factory=list)
+
+
+def _expire_stale_offers(cur) -> int:
+    """Mark stale unstarred offers as Expirée (stage >= 40d, alternance >= 60d)."""
+    cur.execute(
+        """
+        UPDATE offres
+        SET statut = 'Expirée', updated_at = NOW()
+        WHERE statut IN ('À voir', 'À postuler')
+          AND is_starred = FALSE
+          AND (
+              (type_contrat = 'stage' AND (CURRENT_DATE - COALESCE(date_publication, created_at::date)) >= %s)
+              OR (type_contrat != 'stage' AND (CURRENT_DATE - COALESCE(date_publication, created_at::date)) >= %s)
+          )
+        """,
+        (STAGE_EXPIRE_DAYS, ALTERNANCE_EXPIRE_DAYS),
+    )
+    return cur.rowcount
+
+
 def _fetch_pending_notifications(cur) -> list[dict[str, Any]]:
     cur.execute(
         """
@@ -159,7 +207,7 @@ def _fetch_pending_notifications(cur) -> list[dict[str, Any]]:
         LEFT JOIN entreprises e ON e.id = o.entreprise_id
         WHERE o.notified_at IS NULL
           AND COALESCE(o.score_ia, 0) >= 55
-          AND o.statut NOT IN ('Ignorée', 'Ignoré', 'Refusée', 'Refusé')
+          AND o.statut NOT IN ('Ignorée', 'Ignoré', 'Refusée', 'Refusé', 'Expirée', 'Expiré')
         ORDER BY o.score_ia DESC, o.date_publication DESC NULLS LAST, o.id ASC
         LIMIT 25
         """
@@ -183,7 +231,7 @@ def _fetch_unscored_offers(cur, limit: int = 25) -> list[dict[str, Any]]:
         FROM offres o
         LEFT JOIN entreprises e ON e.id = o.entreprise_id
         WHERE o.score_ia IS NULL
-          AND o.statut NOT IN ('Ignorée', 'Ignoré')
+          AND o.statut NOT IN ('Ignorée', 'Ignoré', 'Expirée', 'Expiré')
         ORDER BY o.created_at DESC, o.id DESC
         LIMIT %s
         """,
@@ -250,7 +298,8 @@ def health():
 
 @app.get("/api/stats")
 def get_stats():
-    with db_cursor(commit=False) as cur:
+    with db_cursor(commit=True) as cur:
+        _expire_stale_offers(cur)
         cur.execute("SELECT statut, COUNT(*)::int AS total FROM offres GROUP BY statut ORDER BY total DESC")
         offres_statut = [dict(r) for r in cur.fetchall()]
 
@@ -258,12 +307,12 @@ def get_stats():
         offres_zone = [dict(r) for r in cur.fetchall()]
 
         cur.execute(
-            "SELECT type_contrat, COUNT(*)::int AS total FROM offres WHERE statut NOT IN ('Ignorée', 'Ignoré') GROUP BY type_contrat ORDER BY type_contrat"
+            "SELECT type_contrat, COUNT(*)::int AS total FROM offres WHERE statut NOT IN ('Ignorée', 'Ignoré', 'Expirée', 'Expiré') GROUP BY type_contrat ORDER BY type_contrat"
         )
         offres_contrat = [dict(r) for r in cur.fetchall()]
 
         cur.execute(
-            "SELECT type_contrat, COUNT(*)::int AS total FROM offres WHERE is_starred = TRUE AND statut NOT IN ('Ignorée', 'Ignoré') GROUP BY type_contrat ORDER BY type_contrat"
+            "SELECT type_contrat, COUNT(*)::int AS total FROM offres WHERE is_starred = TRUE AND statut NOT IN ('Ignorée', 'Ignoré', 'Expirée', 'Expiré') GROUP BY type_contrat ORDER BY type_contrat"
         )
         selection_contrat = [dict(r) for r in cur.fetchall()]
 
@@ -287,7 +336,7 @@ def get_stats():
         relances = _serialize_dates([dict(r) for r in cur.fetchall()])
 
         cur.execute(
-            "SELECT COUNT(*)::int AS cnt FROM offres WHERE is_starred = TRUE AND statut NOT IN ('Ignorée', 'Ignoré')"
+            "SELECT COUNT(*)::int AS cnt FROM offres WHERE is_starred = TRUE AND statut NOT IN ('Ignorée', 'Ignoré', 'Expirée', 'Expiré')"
         )
         offres_pointees = cur.fetchone()["cnt"]
 
@@ -308,7 +357,7 @@ def get_stats():
                 COUNT(*) FILTER (WHERE {_stage_filter_clause('compatible', '')})::int AS compatible
             FROM offres
             WHERE type_contrat = 'stage'
-              AND statut NOT IN ('Ignorée', 'Ignoré')
+              AND statut NOT IN ('Ignorée', 'Ignoré', 'Expirée', 'Expiré')
             """,
             stage_params,
         )
@@ -385,7 +434,7 @@ def list_offres(
         where.append("o.statut = %s")
         params.append(statut)
     else:
-        where.append("o.statut NOT IN ('Ignorée', 'Ignoré')")
+        where.append("o.statut NOT IN ('Ignorée', 'Ignoré', 'Expirée', 'Expiré')")
     if score_min is not None:
         where.append("COALESCE(o.score_ia, 0) >= %s")
         params.append(score_min)
@@ -402,7 +451,11 @@ def list_offres(
                o.titre, o.type_contrat, o.duree_semaines_min, o.duree_semaines_max, o.date_debut_stage, o.date_fin_stage,
                o.zone, o.ville,
                COALESCE(o.trajet_tranche, e.trajet_tranche) AS trajet_tranche,
-               o.url_directe, o.description, o.date_publication, o.score_ia, o.domaine_ia,
+               o.url_directe, o.description, o.date_publication,
+               GREATEST(0, (CURRENT_DATE - COALESCE(o.date_publication, o.created_at::date)))::int AS age_jours,
+               (CASE WHEN o.type_contrat = 'stage' THEN {STAGE_EXPIRE_DAYS} ELSE {ALTERNANCE_EXPIRE_DAYS} END)::int AS expire_apres_jours,
+               (o.date_publication IS NOT NULL) AS has_date_pub,
+               o.score_ia, o.domaine_ia,
                o.resume_ia, o.statut, o.is_starred, o.date_candidature, o.date_relance,
                o.contact_info, o.notes, o.notified_at, o.created_at, o.updated_at,
                e.taille_categorie, e.effectif_label, e.site_web, e.url_carrieres
@@ -626,7 +679,7 @@ def export_excel():
             SELECT o.*, COALESCE(NULLIF(o.entreprise_resume, ''), e.description, '') AS entreprise_resume
             FROM offres o
             LEFT JOIN entreprises e ON e.id = o.entreprise_id
-            WHERE o.statut NOT IN ('Ignorée', 'Ignoré')
+            WHERE o.statut NOT IN ('Ignorée', 'Ignoré', 'Expirée', 'Expiré')
             ORDER BY COALESCE(o.score_ia, 50) DESC, o.id DESC
             """
         )
@@ -651,6 +704,7 @@ def _run_collect_offers(trigger_type: str) -> dict[str, Any]:
     try:
         with db_cursor() as cur:
             summary = collect_all_offers(cur)
+            summary["expired_auto"] = _expire_stale_offers(cur)
             unscored = _fetch_unscored_offers(cur, limit=25)
             pending = _fetch_pending_notifications(cur)
         with db_cursor() as cur:
@@ -754,3 +808,44 @@ def internal_mark_notified(payload: MarkNotifiedPayload):
             (payload.ids,),
         )
         return {"marked": cur.rowcount}
+
+
+@app.post("/api/internal/fetch-alert-emails", dependencies=[Depends(require_internal_key)])
+def internal_fetch_alert_emails(
+    limit: int = Query(default=8, ge=1, le=30),
+    mailbox: str = Query(default="gmail", pattern="^(gmail|enssat)$"),
+):
+    return fetch_unseen_alert_emails(limit=limit, mailbox=mailbox)
+
+
+@app.post("/api/internal/ingest-email-offers", dependencies=[Depends(require_internal_key)])
+def internal_ingest_email_offers(payload: IngestEmailOffersPayload):
+    offers_dicts = [item.model_dump() for item in payload.offers]
+    with db_cursor() as cur:
+        cur.execute("INSERT INTO collectes (type, status) VALUES ('mail_imap', 'running') RETURNING id")
+        cid = cur.fetchone()["id"]
+    try:
+        with db_cursor() as cur:
+            summary = ingest_email_offers(cur, offers_dicts)
+            pending = _fetch_pending_notifications(cur)
+        marked_seen = mark_emails_seen(payload.mark_seen_uids)
+        summary["marked_seen"] = marked_seen
+        with db_cursor() as cur:
+            cur.execute(
+                "UPDATE collectes SET finished_at = NOW(), status = 'success', summary = %s::jsonb WHERE id = %s",
+                (json.dumps(summary), cid),
+            )
+        return {"collect_id": cid, "summary": summary, "pending_to_notify": pending}
+    except Exception as exc:
+        with db_cursor() as cur:
+            cur.execute(
+                "UPDATE collectes SET finished_at = NOW(), status = 'error', summary = %s::jsonb WHERE id = %s",
+                (json.dumps({"error": str(exc)[:500]}), cid),
+            )
+        raise
+
+
+@app.get("/api/internal/check-apis", dependencies=[Depends(require_internal_key)])
+def internal_check_apis():
+    with db_cursor(commit=False) as cur:
+        return run_api_health_checks(cur)

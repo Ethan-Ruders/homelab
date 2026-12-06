@@ -1,0 +1,234 @@
+{
+  "id": "hlCarriereHealth",
+  "name": "Homelab - Contrôle Santé APIs Carrière (Hebdo)",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10 * * 0"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "hl-health-schedule",
+      "name": "Planification Hebdo (Dimanche 10h)"
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        220
+      ],
+      "id": "hl-health-manual",
+      "name": "Déclenchement Manuel / CLI"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://homelab-carriere:8000/api/internal/check-apis",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        80
+      ],
+      "id": "hl-health-backend",
+      "name": "Check APIs Backend & IMAP",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hlCarriereApiKey01",
+          "name": "Homelab Carriere API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        80
+      ],
+      "id": "hl-health-gemini-38",
+      "name": "Check Gemini 3.8 Flash",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hlGeminiApiKey01",
+          "name": "Veille Gemini API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        80
+      ],
+      "id": "hl-health-gemini-lite",
+      "name": "Check Gemini 3.5 Flash-Lite",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hlGeminiApiKey01",
+          "name": "Veille Gemini API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const backend = $('Check APIs Backend & IMAP').first()?.json || {};\nconst g38 = $('Check Gemini 3.8 Flash').first()?.json || {};\nconst gLite = $('Check Gemini 3.5 Flash-Lite').first()?.json || {};\n\nconst backendOk = Array.isArray(backend.checks) && !backend.error;\nconst allChecks = backendOk\n  ? [...backend.checks]\n  : [{\n      id: 'backend',\n      label: 'Backend homelab-carriere',\n      category: 'api',\n      ok: false,\n      detail: String(backend.error?.message || backend.error || 'Endpoint /api/internal/check-apis injoignable'),\n    }];\n\nconst probeGemini = (id, label, resp) => {\n  const ok = Boolean(resp?.name && !resp?.error);\n  const detail = ok\n    ? 'Modèle disponible'\n    : String(resp?.error?.message || resp?.message || 'Erreur API Gemini');\n  return { id, label, category: 'gemini', ok, detail: detail.slice(0, 180) };\n};\n\nallChecks.push(probeGemini('gemini_38_flash', 'Gemini 3.8 Flash (primaire)', g38));\nallChecks.push(probeGemini('gemini_35_flash_lite', 'Gemini 3.5 Flash-Lite (fallback)', gLite));\n\nconst total = allChecks.length;\nconst failedChecks = allChecks.filter((c) => !c.ok);\nconst passed = total - failedChecks.length;\n\nconst stats = backend.stats || {};\nconst warnings = [];\nif (backendOk) {\n  if (Number(stats.offres_non_scorees || 0) > 0) {\n    warnings.push(`${stats.offres_non_scorees} offre(s) non scorée(s) en attente`);\n  }\n  if (Number(stats.caen_stages_actifs || 0) > 0) {\n    warnings.push(`${stats.caen_stages_actifs} stage(s) actif(s) détecté(s) à Caen`);\n  }\n  const col7 = Array.isArray(stats.collectes_7j) ? stats.collectes_7j : [];\n  const radarOk7 = col7\n    .filter((r) => (r.type === 'n8n_offers' || r.type === 'ui_manual') && r.status === 'success')\n    .reduce((acc, r) => acc + Number(r.cnt || 0), 0);\n  if (radarOk7 === 0) {\n    warnings.push('Aucune collecte offres réussie sur les 7 derniers jours');\n  }\n}\n\nconst apiChecks = allChecks.filter((c) => c.category === 'api');\nconst imapChecks = allChecks.filter((c) => c.category === 'imap');\nconst gemChecks = allChecks.filter((c) => c.category === 'gemini');\nconst okCount = (arr) => `${arr.filter((c) => c.ok).length}/${arr.length} OK`;\n\nlet color = 3066993;\nlet title = `✅ Santé APIs Career Radar — ${passed}/${total} OK`;\nif (failedChecks.length > 0) {\n  color = 15158332;\n  title = `🚨 Santé APIs Career Radar — ${failedChecks.length} KO / ${total}`;\n} else if (warnings.length > 0) {\n  color = 15105570;\n  title = `⚠️ Santé APIs Career Radar — ${passed}/${total} OK (${warnings.length} alerte)`;\n}\n\nconst lines = [\n  `• **Connecteurs & APIs :** ${okCount(apiChecks)}`,\n  `• **Boîtes IMAP (Gmail + ENSSAT) :** ${okCount(imapChecks)}`,\n  `• **Modèles Gemini :** ${okCount(gemChecks)}`,\n];\n\nif (backendOk) {\n  const col7 = Array.isArray(stats.collectes_7j) ? stats.collectes_7j : [];\n  const radar7 = col7.filter((r) => r.type === 'n8n_offers' && r.status === 'success').reduce((a, r) => a + Number(r.cnt || 0), 0);\n  const mail7 = col7.filter((r) => r.type === 'mail_imap' && r.status === 'success').reduce((a, r) => a + Number(r.cnt || 0), 0);\n  lines.push(`• **Activité 7j :** ${radar7} collectes offres · ${mail7} runs mail · ${stats.offres_actives ?? '?'} offres actives`);\n}\n\nif (failedChecks.length > 0) {\n  lines.push('', '**Échecs détectés :**');\n  for (const c of failedChecks) {\n    lines.push(`❌ **${c.label}** — ${c.detail}`);\n  }\n}\n\nif (warnings.length > 0) {\n  lines.push('', '**Alertes DB / Pipeline :**');\n  for (const w of warnings) {\n    lines.push(`⚠️ ${w}`);\n  }\n}\n\nlines.push('', '[Ouvrir Career Radar](https://carriere.homelab.lan)');\n\nreturn [{\n  json: {\n    ok: failedChecks.length === 0 && warnings.length === 0,\n    passed,\n    failed: failedChecks.length,\n    total,\n    payload: {\n      embeds: [{\n        title,\n        color,\n        description: lines.join('\\n').slice(0, 3900),\n      }],\n    },\n  },\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        80
+      ],
+      "id": "hl-health-format",
+      "name": "Formater Rapport Santé Discord"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://discord.com/api/v10/channels/YOUR_DISCORD_INFRA_CHANNEL_ID/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "discordBotApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        80
+      ],
+      "id": "hl-health-post-discord",
+      "name": "Poster Rapport Discord (#stages-alternance)",
+      "credentials": {
+        "discordBotApi": {
+          "id": "tyT57vWVjdJ9LpWt",
+          "name": "Discord Bot account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Planification Hebdo (Dimanche 10h)": {
+      "main": [
+        [
+          {
+            "node": "Check APIs Backend & IMAP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Déclenchement Manuel / CLI": {
+      "main": [
+        [
+          {
+            "node": "Check APIs Backend & IMAP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check APIs Backend & IMAP": {
+      "main": [
+        [
+          {
+            "node": "Check Gemini 3.8 Flash",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Gemini 3.8 Flash": {
+      "main": [
+        [
+          {
+            "node": "Check Gemini 3.5 Flash-Lite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Gemini 3.5 Flash-Lite": {
+      "main": [
+        [
+          {
+            "node": "Formater Rapport Santé Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formater Rapport Santé Discord": {
+      "main": [
+        [
+          {
+            "node": "Poster Rapport Discord (#stages-alternance)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris"
+  },
+  "tags": []
+}

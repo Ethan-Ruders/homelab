@@ -1,0 +1,626 @@
+"""FastAPI backend for Radar Stages GPSE (stages & spontanées <= 45 min around Plouédern)."""
+from __future__ import annotations
+
+from datetime import date
+import hmac
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.responses import HTMLResponse, Response
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field, field_validator
+from starlette.requests import Request
+
+
+def _validate_http_url(v: str | None) -> str | None:
+    if v is None:
+        return None
+    s = v.strip()
+    if not s:
+        return ""
+    if not s.lower().startswith(("http://", "https://")):
+        raise ValueError("URL must use http:// or https://")
+    return s
+
+from .companies_sync import sync_all_companies
+from .db import db_cursor
+from .excel_export import build_workbook_bytes
+from .offers_collect import collect_all_offers, extract_stage_timing
+
+BASE_DIR = Path(__file__).resolve().parent
+templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+STAGE_EXPIRE_DAYS = 40
+
+app = FastAPI(title="Radar Stages GPSE", version="1.0.0")
+
+
+def require_internal_key(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> None:
+    expected = os.environ.get("CARRIERE_INTERNAL_API_KEY", "").strip()
+    if not expected or not x_api_key or not hmac.compare_digest(x_api_key, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key")
+
+
+class OfferCreate(BaseModel):
+    entreprise_nom: str = Field(..., min_length=1, max_length=200)
+    titre: str = Field(..., min_length=1, max_length=300)
+    type_contrat: str = Field(default="stage")
+    duree_semaines_min: int | None = Field(default=None, ge=1, le=60)
+    duree_semaines_max: int | None = Field(default=None, ge=1, le=60)
+    date_debut_stage: date | None = None
+    date_fin_stage: date | None = None
+    zone: str = Field(default="plouedern")
+    ville: str | None = None
+    url_directe: str = Field(..., min_length=4, max_length=1000)
+    entreprise_resume: str | None = None
+    description: str | None = None
+    statut: str = Field(default="À postuler")
+    date_candidature: date | None = None
+    date_relance: date | None = None
+    contact_info: str | None = None
+    notes: str | None = None
+    is_starred: bool = False
+
+    _check_url = field_validator("url_directe")(_validate_http_url)
+
+
+class OfferPatch(BaseModel):
+    statut: str | None = None
+    date_candidature: date | None = None
+    date_relance: date | None = None
+    contact_info: str | None = None
+    notes: str | None = None
+    resume_ia: str | None = None
+    entreprise_resume: str | None = None
+    is_starred: bool | None = None
+    duree_semaines_min: int | None = Field(default=None, ge=1, le=60)
+    duree_semaines_max: int | None = Field(default=None, ge=1, le=60)
+    date_debut_stage: date | None = None
+    date_fin_stage: date | None = None
+
+
+class CompanyCreate(BaseModel):
+    nom: str = Field(..., min_length=1, max_length=250)
+    zone: str = Field(default="plouedern")
+    ville: str | None = None
+    trajet_tranche: str | None = "<=20min"
+    taille_categorie: str | None = "PME"
+    description: str | None = None
+    site_web: str | None = None
+    url_carrieres: str | None = None
+    statut: str = Field(default="Non contactée")
+    priorite: int = Field(default=2, ge=1, le=3)
+    spontanee_recommandee: bool = False
+    spontanee_score: int | None = Field(default=None, ge=0, le=100)
+    spontanee_raison: str | None = None
+    contact_nom: str | None = None
+    contact_email: str | None = None
+    date_contact: date | None = None
+    date_relance: date | None = None
+    notes: str | None = None
+
+    _check_urls = field_validator("site_web", "url_carrieres")(_validate_http_url)
+
+
+class CompanyPatch(BaseModel):
+    statut: str | None = None
+    contact_nom: str | None = None
+    contact_email: str | None = None
+    date_contact: date | None = None
+    date_relance: date | None = None
+    notes: str | None = None
+    site_web: str | None = None
+    url_carrieres: str | None = None
+    description: str | None = None
+    priorite: int | None = Field(default=None, ge=1, le=3)
+    spontanee_recommandee: bool | None = None
+    spontanee_score: int | None = Field(default=None, ge=0, le=100)
+    spontanee_raison: str | None = None
+
+    _check_urls = field_validator("site_web", "url_carrieres")(_validate_http_url)
+
+
+class ScoreItem(BaseModel):
+    id: int
+    score_ia: int = Field(..., ge=0, le=100)
+    domaine_ia: str | None = None
+    resume_ia: str | None = None
+    entreprise_resume: str | None = None
+    duree_semaines_min: int | None = Field(default=None, ge=1, le=60)
+    duree_semaines_max: int | None = Field(default=None, ge=1, le=60)
+    date_debut_stage: date | None = None
+    date_fin_stage: date | None = None
+
+
+class ApplyScoresPayload(BaseModel):
+    scores: list[ScoreItem] = Field(default_factory=list)
+
+
+def _expire_stale_offers(cur) -> int:
+    """Mark stale unstarred stage offers (>= 40d) as Expirée."""
+    cur.execute(
+        """
+        UPDATE offres
+        SET statut = 'Expirée', updated_at = NOW()
+        WHERE statut IN ('À voir', 'À postuler')
+          AND is_starred = FALSE
+          AND (CURRENT_DATE - COALESCE(date_publication, created_at::date)) >= %s
+        """,
+        (STAGE_EXPIRE_DAYS,),
+    )
+    return cur.rowcount
+
+
+def _fetch_unscored_offers(cur, limit: int = 25) -> list[dict[str, Any]]:
+    cur.execute(
+        """
+        SELECT o.id, o.source, o.titre, o.type_contrat, o.zone, o.ville,
+               COALESCE(o.trajet_tranche, e.trajet_tranche, '') AS trajet_tranche,
+               o.entreprise_nom,
+               COALESCE(NULLIF(o.entreprise_resume, ''), e.description, '') AS entreprise_resume,
+               LEFT(COALESCE(o.description, ''), 1400) AS description,
+               e.taille_categorie, e.libelle_naf
+        FROM offres o
+        LEFT JOIN entreprises e ON e.id = o.entreprise_id
+        WHERE o.score_ia IS NULL
+          AND o.statut NOT IN ('Ignorée', 'Ignoré', 'Expirée', 'Expiré')
+        ORDER BY o.created_at DESC, o.id DESC
+        LIMIT %s
+        """,
+        (limit,),
+    )
+    return [dict(r) for r in cur.fetchall()]
+
+
+def _serialize_dates(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    for r in rows:
+        for k, v in list(r.items()):
+            if hasattr(v, "isoformat"):
+                r[k] = v.isoformat()
+    return rows
+
+
+@app.get("/", response_class=HTMLResponse)
+@app.get("/offres", response_class=HTMLResponse)
+@app.get("/selection", response_class=HTMLResponse)
+@app.get("/spontanees", response_class=HTMLResponse)
+@app.get("/entreprises", response_class=HTMLResponse)
+def index(request: Request):
+    return templates.TemplateResponse("index.html", {"request": request})
+
+
+@app.get("/health")
+def health():
+    with db_cursor(commit=False) as cur:
+        cur.execute("SELECT COUNT(*)::int AS entreprises FROM entreprises")
+        ec = cur.fetchone()["entreprises"]
+        cur.execute("SELECT COUNT(*)::int AS offres FROM offres")
+        oc = cur.fetchone()["offres"]
+    return {"status": "ok", "db": "connected", "entreprises": ec, "offres": oc}
+
+
+@app.get("/api/stats")
+def get_stats():
+    with db_cursor(commit=True) as cur:
+        _expire_stale_offers(cur)
+        cur.execute("SELECT statut, COUNT(*)::int AS total FROM offres GROUP BY statut ORDER BY total DESC")
+        offres_statut = [dict(r) for r in cur.fetchall()]
+
+        cur.execute(
+            """
+            SELECT zone,
+                   COUNT(*)::int AS total,
+                   SUM(CASE WHEN trajet_tranche = '<=20min' THEN 1 ELSE 0 END)::int AS sous_20min,
+                   SUM(CASE WHEN trajet_tranche = '20-30min' THEN 1 ELSE 0 END)::int AS entre_20_30min,
+                   SUM(CASE WHEN trajet_tranche = '30-45min' THEN 1 ELSE 0 END)::int AS entre_30_45min,
+                   SUM(CASE WHEN priorite = 1 THEN 1 ELSE 0 END)::int AS grands_acteurs,
+                   SUM(CASE WHEN spontanee_recommandee = TRUE AND statut != 'Écartée' THEN 1 ELSE 0 END)::int AS spontanees,
+                   SUM(CASE WHEN statut NOT IN ('Non contactée', 'Écartée') THEN 1 ELSE 0 END)::int AS suivies
+            FROM entreprises
+            GROUP BY zone
+            ORDER BY zone
+            """
+        )
+        entreprises_zone = [dict(r) for r in cur.fetchall()]
+
+        cur.execute("SELECT * FROM v_relances_a_faire LIMIT 50")
+        relances = _serialize_dates([dict(r) for r in cur.fetchall()])
+
+        cur.execute(
+            "SELECT COUNT(*)::int AS cnt FROM offres WHERE is_starred = TRUE AND statut NOT IN ('Ignorée', 'Ignoré', 'Expirée', 'Expiré')"
+        )
+        offres_pointees = cur.fetchone()["cnt"]
+
+        cur.execute(
+            "SELECT COUNT(*)::int AS cnt FROM entreprises WHERE spontanee_recommandee = TRUE AND statut != 'Écartée'"
+        )
+        spontanees_total = cur.fetchone()["cnt"]
+
+        cur.execute("SELECT id, started_at, finished_at, type, status, summary FROM collectes ORDER BY id DESC LIMIT 1")
+        row = cur.fetchone()
+        last_collect = _serialize_dates([dict(row)])[0] if row else None
+
+    return {
+        "offres_par_statut": offres_statut,
+        "offres_pointees": offres_pointees,
+        "entreprises_par_zone": entreprises_zone,
+        "spontanees_total": spontanees_total,
+        "relances": relances,
+        "derniere_collecte": last_collect,
+    }
+
+
+@app.get("/api/offres")
+def list_offres(
+    trajet_tranche: str | None = Query(default=None),
+    statut: str | None = Query(default=None),
+    score_min: int | None = Query(default=None),
+    starred: bool | None = Query(default=None),
+    duration_bucket: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+):
+    where = ["o.type_contrat = 'stage'"]
+    params: list[Any] = []
+    if trajet_tranche:
+        where.append("COALESCE(o.trajet_tranche, e.trajet_tranche) = %s")
+        params.append(trajet_tranche)
+    if duration_bucket == "short":
+        where.append("o.duree_semaines_min IS NOT NULL AND o.duree_semaines_min <= 8")
+    elif duration_bucket == "medium":
+        where.append("o.duree_semaines_min IS NOT NULL AND o.duree_semaines_min <= 14 AND COALESCE(o.duree_semaines_max, o.duree_semaines_min) >= 8")
+    elif duration_bucket == "long":
+        where.append("COALESCE(o.duree_semaines_max, o.duree_semaines_min) >= 16")
+    if statut:
+        where.append("o.statut = %s")
+        params.append(statut)
+    else:
+        where.append("o.statut NOT IN ('Ignorée', 'Ignoré', 'Expirée', 'Expiré')")
+    if score_min is not None:
+        where.append("COALESCE(o.score_ia, 0) >= %s")
+        params.append(score_min)
+    if starred is True:
+        where.append("o.is_starred = TRUE")
+    if q:
+        where.append("(o.titre ILIKE %s OR o.entreprise_nom ILIKE %s OR COALESCE(o.ville,'') ILIKE %s OR COALESCE(o.resume_ia,'') ILIKE %s)")
+        like = f"%{q.strip()}%"
+        params.extend([like, like, like, like])
+
+    sql = f"""
+        SELECT o.id, o.source, o.entreprise_id, o.entreprise_nom,
+               COALESCE(NULLIF(o.entreprise_resume, ''), e.description, '') AS entreprise_resume,
+               o.titre, o.type_contrat, o.duree_semaines_min, o.duree_semaines_max, o.date_debut_stage, o.date_fin_stage,
+               o.zone, o.ville,
+               COALESCE(o.trajet_tranche, e.trajet_tranche) AS trajet_tranche,
+               o.url_directe, o.description, o.date_publication,
+               GREATEST(0, (CURRENT_DATE - COALESCE(o.date_publication, o.created_at::date)))::int AS age_jours,
+               {STAGE_EXPIRE_DAYS}::int AS expire_apres_jours,
+               (o.date_publication IS NOT NULL) AS has_date_pub,
+               o.score_ia, o.domaine_ia,
+               o.resume_ia, o.statut, o.is_starred, o.date_candidature, o.date_relance,
+               o.contact_info, o.notes, o.created_at, o.updated_at,
+               e.taille_categorie, e.effectif_label, e.site_web, e.url_carrieres
+        FROM offres o
+        LEFT JOIN entreprises e ON e.id = o.entreprise_id
+        WHERE {' AND '.join(where)}
+        ORDER BY COALESCE(o.score_ia, 50) DESC, o.date_publication DESC NULLS LAST, o.id DESC
+        LIMIT 500
+    """
+    with db_cursor(commit=False) as cur:
+        cur.execute(sql, params)
+        return _serialize_dates([dict(r) for r in cur.fetchall()])
+
+
+@app.post("/api/offres")
+def create_offer(payload: OfferCreate):
+    ext_id = f"manual-{os.urandom(6).hex()}"
+    dmin = payload.duree_semaines_min
+    dmax = payload.duree_semaines_max
+    start_dt = payload.date_debut_stage
+    end_dt = payload.date_fin_stage
+    if dmin is None or start_dt is None or end_dt is None:
+        p_dmin, p_dmax, p_start, p_end = extract_stage_timing(payload.titre, payload.description)
+        if dmin is None:
+            dmin = p_dmin
+            dmax = p_dmax
+        elif dmax is None:
+            dmax = dmin
+        if start_dt is None:
+            start_dt = p_start
+        if end_dt is None:
+            end_dt = p_end
+
+    with db_cursor() as cur:
+        cur.execute(
+            "SELECT id, description, trajet_tranche FROM entreprises WHERE LOWER(nom) LIKE %s ORDER BY priorite ASC LIMIT 1",
+            (f"%{payload.entreprise_nom.strip().lower()}%",),
+        )
+        ent = cur.fetchone()
+        cur.execute(
+            """
+            INSERT INTO offres (
+                source, external_id, dedup_hash, entreprise_id, entreprise_nom, entreprise_resume,
+                titre, type_contrat, duree_semaines_min, duree_semaines_max, date_debut_stage, date_fin_stage,
+                zone, ville, trajet_tranche, url_directe, description,
+                date_publication, score_ia, statut, is_starred, date_candidature, date_relance, contact_info, notes
+            )
+            VALUES (
+                'manuel', %s, %s, %s, %s, %s, %s, 'stage', %s, %s, %s, %s, 'plouedern', %s, %s, %s, %s,
+                CURRENT_DATE, 80, %s, %s, %s, %s, %s, %s
+            )
+            RETURNING *
+            """,
+            (
+                ext_id,
+                ext_id,
+                ent["id"] if ent else None,
+                payload.entreprise_nom.strip(),
+                payload.entreprise_resume or (ent["description"] if ent else None),
+                payload.titre.strip(),
+                dmin,
+                dmax,
+                start_dt,
+                end_dt,
+                payload.ville,
+                ent["trajet_tranche"] if ent else None,
+                payload.url_directe.strip(),
+                payload.description,
+                payload.statut,
+                payload.is_starred,
+                payload.date_candidature,
+                payload.date_relance,
+                payload.contact_info,
+                payload.notes,
+            ),
+        )
+        row = dict(cur.fetchone())
+    return _serialize_dates([row])[0]
+
+
+@app.patch("/api/offres/{offer_id}")
+def patch_offer(offer_id: int, payload: OfferPatch):
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    sets = [f"{k} = %s" for k in updates]
+    sets.append("updated_at = NOW()")
+    vals = list(updates.values()) + [offer_id]
+    with db_cursor() as cur:
+        cur.execute(f"UPDATE offres SET {', '.join(sets)} WHERE id = %s RETURNING *", vals)
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Offre introuvable")
+        return _serialize_dates([dict(row)])[0]
+
+
+@app.get("/api/entreprises")
+def list_entreprises(
+    trajet_tranche: str | None = Query(default=None),
+    taille_categorie: str | None = Query(default=None),
+    spontanee: bool | None = Query(default=None),
+    score_min: int | None = Query(default=None),
+    statut: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+):
+    where = ["1=1"]
+    params: list[Any] = []
+    if trajet_tranche:
+        where.append("e.trajet_tranche = %s")
+        params.append(trajet_tranche)
+    if taille_categorie:
+        where.append("e.taille_categorie = %s")
+        params.append(taille_categorie)
+    if spontanee is True:
+        where.append("e.spontanee_recommandee = TRUE")
+        if score_min is not None:
+            where.append("COALESCE(e.spontanee_score, 0) >= %s")
+            params.append(score_min)
+        if not statut:
+            where.append("e.statut != 'Écartée'")
+    if statut:
+        where.append("e.statut = %s")
+        params.append(statut)
+    if q:
+        where.append("(e.nom ILIKE %s OR COALESCE(e.ville,'') ILIKE %s OR COALESCE(e.description,'') ILIKE %s OR COALESCE(e.libelle_naf,'') ILIKE %s OR COALESCE(e.spontanee_raison,'') ILIKE %s)")
+        like = f"%{q.strip()}%"
+        params.extend([like, like, like, like, like])
+
+    order_sql = (
+        "ORDER BY e.spontanee_score DESC NULLS LAST, e.priorite ASC, e.distance_km ASC NULLS LAST, e.nom ASC"
+        if spontanee is True
+        else "ORDER BY e.priorite ASC, e.distance_km ASC NULLS LAST, e.nom ASC"
+    )
+    sql = f"""
+        SELECT e.*, COALESCE(oc.cnt, 0)::int AS nb_offres
+        FROM entreprises e
+        LEFT JOIN (
+            SELECT entreprise_id, COUNT(*) AS cnt
+            FROM offres
+            WHERE entreprise_id IS NOT NULL
+            GROUP BY entreprise_id
+        ) oc ON oc.entreprise_id = e.id
+        WHERE {' AND '.join(where)}
+        {order_sql}
+        LIMIT 1000
+    """
+    with db_cursor(commit=False) as cur:
+        cur.execute(sql, params)
+        return _serialize_dates([dict(r) for r in cur.fetchall()])
+
+
+@app.post("/api/entreprises")
+def create_company(payload: CompanyCreate):
+    with db_cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO entreprises (
+                siret, nom, zone, ville, trajet_tranche, taille_categorie,
+                priorite, description, site_web, url_carrieres, statut,
+                spontanee_recommandee, spontanee_score, spontanee_raison,
+                contact_nom, contact_email, date_contact, date_relance, notes, source
+            )
+            VALUES (NULL, %s, 'plouedern', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'manuel')
+            RETURNING *
+            """,
+            (
+                payload.nom.strip(),
+                payload.ville,
+                payload.trajet_tranche,
+                payload.taille_categorie,
+                payload.priorite,
+                payload.description,
+                payload.site_web,
+                payload.url_carrieres,
+                payload.statut,
+                payload.spontanee_recommandee,
+                payload.spontanee_score,
+                payload.spontanee_raison,
+                payload.contact_nom,
+                payload.contact_email,
+                payload.date_contact,
+                payload.date_relance,
+                payload.notes,
+            ),
+        )
+        return _serialize_dates([dict(cur.fetchone())])[0]
+
+
+@app.patch("/api/entreprises/{company_id}")
+def patch_company(company_id: int, payload: CompanyPatch):
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    sets = [f"{k} = %s" for k in updates]
+    sets.append("updated_at = NOW()")
+    vals = list(updates.values()) + [company_id]
+    with db_cursor() as cur:
+        cur.execute(f"UPDATE entreprises SET {', '.join(sets)} WHERE id = %s RETURNING *", vals)
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Entreprise introuvable")
+        return _serialize_dates([dict(row)])[0]
+
+
+@app.get("/api/export.xlsx")
+def export_excel():
+    with db_cursor(commit=False) as cur:
+        cur.execute(
+            """
+            SELECT o.*, COALESCE(NULLIF(o.entreprise_resume, ''), e.description, '') AS entreprise_resume
+            FROM offres o
+            LEFT JOIN entreprises e ON e.id = o.entreprise_id
+            WHERE o.statut NOT IN ('Ignorée', 'Ignoré', 'Expirée', 'Expiré')
+            ORDER BY COALESCE(o.score_ia, 50) DESC, o.id DESC
+            """
+        )
+        offres = [dict(r) for r in cur.fetchall()]
+        cur.execute(
+            "SELECT * FROM entreprises ORDER BY priorite ASC, distance_km ASC NULLS LAST, nom ASC"
+        )
+        entreprises = [dict(r) for r in cur.fetchall()]
+
+    xlsx = build_workbook_bytes(offres, entreprises)
+    return Response(
+        content=xlsx,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="radar_stages_gpse_suivi.xlsx"'},
+    )
+
+
+def _run_collect_offers(trigger_type: str) -> dict[str, Any]:
+    with db_cursor() as cur:
+        cur.execute("INSERT INTO collectes (type, status) VALUES (%s, 'running') RETURNING id", (trigger_type,))
+        cid = cur.fetchone()["id"]
+    try:
+        with db_cursor() as cur:
+            summary = collect_all_offers(cur)
+            summary["expired_auto"] = _expire_stale_offers(cur)
+            unscored = _fetch_unscored_offers(cur, limit=25)
+        with db_cursor() as cur:
+            cur.execute(
+                "UPDATE collectes SET finished_at = NOW(), status = 'success', summary = %s::jsonb WHERE id = %s",
+                (json.dumps(summary), cid),
+            )
+        return {
+            "collect_id": cid,
+            "run_summary": summary,
+            "unscored_offers": unscored,
+        }
+    except Exception as exc:
+        with db_cursor() as cur:
+            cur.execute(
+                "UPDATE collectes SET finished_at = NOW(), status = 'error', summary = %s::jsonb WHERE id = %s",
+                (json.dumps({"error": str(exc)[:500]}), cid),
+            )
+        raise
+
+
+@app.post("/api/ui/collect-offers")
+def ui_collect_offers():
+    return _run_collect_offers("ui_manual")
+
+
+@app.post("/api/internal/sync-companies", dependencies=[Depends(require_internal_key)])
+def internal_sync_companies(force: bool = Query(default=False)):
+    with db_cursor() as cur:
+        cur.execute("INSERT INTO collectes (type, status) VALUES ('companies', 'running') RETURNING id")
+        cid = cur.fetchone()["id"]
+    try:
+        with db_cursor() as cur:
+            summary = sync_all_companies(cur, force_refresh_zones=force)
+        with db_cursor() as cur:
+            cur.execute(
+                "UPDATE collectes SET finished_at = NOW(), status = 'success', summary = %s::jsonb WHERE id = %s",
+                (json.dumps(summary), cid),
+            )
+        return {"collect_id": cid, "summary": summary}
+    except Exception as exc:
+        with db_cursor() as cur:
+            cur.execute(
+                "UPDATE collectes SET finished_at = NOW(), status = 'error', summary = %s::jsonb WHERE id = %s",
+                (json.dumps({"error": str(exc)[:500]}), cid),
+            )
+        raise
+
+
+@app.post("/api/internal/collect-offers", dependencies=[Depends(require_internal_key)])
+def internal_collect_offers():
+    return _run_collect_offers("n8n_stages")
+
+
+@app.post("/api/internal/apply-scores", dependencies=[Depends(require_internal_key)])
+def internal_apply_scores(payload: ApplyScoresPayload):
+    updated = 0
+    with db_cursor() as cur:
+        for item in payload.scores:
+            cur.execute(
+                """
+                UPDATE offres SET
+                    score_ia = %s,
+                    domaine_ia = COALESCE(%s, domaine_ia),
+                    resume_ia = COALESCE(%s, resume_ia),
+                    entreprise_resume = COALESCE(NULLIF(%s, ''), entreprise_resume),
+                    duree_semaines_min = COALESCE(duree_semaines_min, %s),
+                    duree_semaines_max = COALESCE(duree_semaines_max, %s),
+                    date_debut_stage = COALESCE(date_debut_stage, %s),
+                    date_fin_stage = COALESCE(date_fin_stage, %s),
+                    statut = CASE WHEN %s < 55 AND statut = 'À voir' THEN 'Ignorée' ELSE statut END,
+                    updated_at = NOW()
+                WHERE id = %s
+                """,
+                (
+                    item.score_ia,
+                    item.domaine_ia,
+                    item.resume_ia,
+                    item.entreprise_resume,
+                    item.duree_semaines_min,
+                    item.duree_semaines_max,
+                    item.date_debut_stage,
+                    item.date_fin_stage,
+                    item.score_ia,
+                    item.id,
+                ),
+            )
+            updated += cur.rowcount
+    return {"updated": updated}

@@ -72,6 +72,7 @@ homelab_stack_dirs:
   - /home/ethan/authelia-docker
   - /home/ethan/carnet-force
   - /home/ethan/carriere-docker
+  - /home/ethan/carriere-gpse-docker
   - /home/ethan/gitea-docker
   - /home/ethan/homepage-docker
   - /home/ethan/homepage-docker/config
@@ -97,6 +98,8 @@ homelab_stack_files:
     dest: /home/ethan/carnet-force/docker-compose.yml
   - src: stacks/carriere/docker-compose.yml
     dest: /home/ethan/carriere-docker/docker-compose.yml
+  - src: stacks/carriere-gpse/docker-compose.yml
+    dest: /home/ethan/carriere-gpse-docker/docker-compose.yml
   - src: stacks/gitea/docker-compose.yml
     dest: /home/ethan/gitea-docker/docker-compose.yml
   - src: stacks/homepage/docker-compose.yml
@@ -144,5 +147,6 @@ homelab_active_compose_dirs:
   - /home/ethan/monitoring
   - /home/ethan/homepage-docker
   - /home/ethan/carriere-docker
+  - /home/ethan/carriere-gpse-docker
   - /home/ethan/tts-docker
   - /home/ethan/gitea-docker

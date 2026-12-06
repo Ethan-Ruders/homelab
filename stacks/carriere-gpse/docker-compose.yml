@@ -1,0 +1,23 @@
+services:
+  homelab-carriere-gpse:
+    build: .
+    image: homelab-carriere-gpse:local
+    container_name: homelab-carriere-gpse
+    restart: unless-stopped
+    mem_limit: 192m
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    env_file:
+      - .env
+    networks:
+      - homelab-net
+      - db-net
+
+networks:
+  homelab-net:
+    external: true
+  db-net:
+    external: true

@@ -64,7 +64,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "const data = $input.first()?.json || {};\nconst unscored = Array.isArray(data.unscored_offers) ? data.unscored_offers : [];\n\nif (unscored.length === 0) {\n  return [{ json: { hasUnscored: false, scores: [] } }];\n}\n\nconst compactOffers = unscored.map((o) => ({\n  id: o.id,\n  contrat: o.type_contrat,\n  zone: o.zone,\n  ville: o.ville,\n  trajet: o.trajet_tranche,\n  entreprise: o.entreprise_nom,\n  taille: o.taille_categorie,\n  activite_connue: (o.entreprise_resume || o.libelle_naf || '').slice(0, 220),\n  titre: o.titre,\n  description: (o.description || '').slice(0, 900),\n}));\n\nconst prompt = [\n  \"Tu es l'assistant carriere d'Ethan, etudiant en 1re annee d'ecole d'ingenieur informatique.\",\n  \"Profil cible : stage de fin d'annee ete 2027 OU alternance de 2 ans (septembre 2027 -> 2029) autour de Loperhet/Brest, Lannion ou Caen.\",\n  'Priorites techniques :',\n  '1. TRES HAUTE PRIORITE (80-100) : Cybersecurite (SOC, pentest, DevSecOps, SecOps, defense, cyber maritime/reseau), Intelligence Artificielle / ML / Data Engineering, et Systemes & Reseaux / Infra / Cloud / Linux.',\n  '2. PERTINENT (60-79) : Developpement logiciel, DevOps, architecture SI, R&D tech — surtout dans les grands groupes/ETI (Thales, Naval Group, Nokia, Orange, Arkea, Sopra Steria, Capgemini, NXP, Exail, Ekinops, Ifremer, CNRS...).',\n  '3. MOYEN / FAIBLE (30-54) : Systemes embarques ou electronique pure sans volet cyber/IA/reseau, ou support niveau 1 peu formateur.',\n  '4. HORS SUJET (0-29) : Metier non informatique, CDI senior exigeant 3+ ans d experience sans mention stage/alternance, domaine commercial pur.',\n  '',\n  'Pour CHAQUE offre ci-dessous, retourne UNIQUEMENT un JSON valide : {\"scores\": [{\"id\": <entier>, \"score_ia\": <0-100>, \"domaine_ia\": \"<Cyber|IA|SysRes|Dev|Tech|Embarque|Hors-sujet>\", \"resume_ia\": \"<2 phrases courtes en francais sur les missions, la stack et pourquoi ca matche>\", \"entreprise_resume\": \"<1 phrase claire en francais expliquant ce que fait reellement cette entreprise>\"}]}.',\n  '',\n  JSON.stringify(compactOffers),\n].join('\\n');\n\nconst geminiBody = {\n  contents: [{ role: 'user', parts: [{ text: prompt }] }],\n  generationConfig: {\n    responseMimeType: 'application/json',\n    temperature: 0.2,\n    maxOutputTokens: 8192,\n    thinkingConfig: { thinkingBudget: 256 },\n  },\n};\n\nreturn [{ json: { hasUnscored: true, geminiBody } }];\n"
+        "jsCode": "const data = $input.first()?.json || {};\nconst unscored = Array.isArray(data.unscored_offers) ? data.unscored_offers : [];\n\nif (unscored.length === 0) {\n  return [{ json: { hasUnscored: false, scores: [] } }];\n}\n\nconst compactOffers = unscored.map((o) => ({\n  id: o.id,\n  contrat: o.type_contrat,\n  zone: o.zone,\n  ville: o.ville,\n  trajet: o.trajet_tranche,\n  entreprise: o.entreprise_nom,\n  taille: o.taille_categorie,\n  activite_connue: (o.entreprise_resume || o.libelle_naf || '').slice(0, 220),\n  titre: o.titre,\n  description: (o.description || '').slice(0, 900),\n}));\n\nconst prompt = [\n  \"Tu es l'assistant carriere d'Ethan, etudiant en 1re annee d'ecole d'ingenieur informatique.\",\n  \"Profil cible : stage de fin d'annee ete 2027 UNIQUEMENT autour de Loperhet/Brest ou Lannion (EXCLURE tout stage a Caen -> score 0 et domaine 'Hors-sujet'), OU alternance de 2 ans (septembre 2027 -> 2029) autour de Loperhet/Brest, Lannion ou Caen.\",\n  'Priorites techniques :',\n  '1. TRES HAUTE PRIORITE (80-100) : Cybersecurite (SOC, pentest, DevSecOps, SecOps, defense, cyber maritime/reseau), Intelligence Artificielle / ML / Data Engineering, et Systemes & Reseaux / Infra / Cloud / Linux.',\n  '2. PERTINENT (60-79) : Developpement logiciel, DevOps, architecture SI, R&D tech — surtout dans les grands groupes/ETI (Thales, Naval Group, Nokia, Orange, Arkea, Sopra Steria, Capgemini, NXP, Exail, Ekinops, Ifremer, CNRS...).',\n  '3. MOYEN / FAIBLE (30-54) : Systemes embarques ou electronique pure sans volet cyber/IA/reseau, ou support niveau 1 peu formateur.',\n  '4. HORS SUJET (0-29) : Metier non informatique, STAGE situe a Caen, annonce publiee par une ecole/CFA/organisme de formation (CESI, Studi, ISCOD, OpenClassrooms...) ou un salon/forum de recrutement, CDI senior exigeant 3+ ans d experience sans mention stage/alternance, domaine commercial pur.',\n  '',\n  'Pour CHAQUE offre ci-dessous, retourne UNIQUEMENT un JSON valide : {\"scores\": [{\"id\": <entier>, \"score_ia\": <0-100>, \"domaine_ia\": \"<Cyber|IA|SysRes|Dev|Tech|Embarque|Hors-sujet>\", \"resume_ia\": \"<2 phrases courtes en francais sur les missions, la stack et pourquoi ca matche>\", \"entreprise_resume\": \"<1 phrase claire en francais expliquant ce que fait reellement cette entreprise>\"}]}.',\n  '',\n  JSON.stringify(compactOffers),\n].join('\\n');\n\nconst geminiBody = {\n  contents: [{ role: 'user', parts: [{ text: prompt }] }],\n  generationConfig: {\n    responseMimeType: 'application/json',\n    responseSchema: {\n      type: 'OBJECT',\n      required: ['scores'],\n      properties: {\n        scores: {\n          type: 'ARRAY',\n          items: {\n            type: 'OBJECT',\n            required: ['id', 'score_ia', 'domaine_ia', 'resume_ia', 'entreprise_resume'],\n            properties: {\n              id: { type: 'INTEGER' },\n              score_ia: { type: 'INTEGER' },\n              domaine_ia: { type: 'STRING' },\n              resume_ia: { type: 'STRING' },\n              entreprise_resume: { type: 'STRING' },\n            },\n          },\n        },\n      },\n    },\n    temperature: 0.2,\n    maxOutputTokens: 8192,\n    thinkingConfig: { thinkingBudget: 256 },\n  },\n};\n\nreturn [{ json: { hasUnscored: true, geminiBody } }];\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -112,14 +112,14 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.geminiBody) }}",
         "options": {
-          "timeout": 60000
+          "timeout": 45000
         }
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -130,6 +130,38 @@
       ],
       "id": "hl-car-gemini",
       "name": "Scorer Offres (Gemini)",
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hlGeminiApiKey01",
+          "name": "Veille Gemini API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => { const b = $('Préparer Scoring Gemini').first().json.geminiBody; return JSON.stringify({ ...b, generationConfig: { ...b.generationConfig, thinkingConfig: undefined } }); })() }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1170,
+        40
+      ],
+      "id": "hl-car-gemini-fallback",
+      "name": "Fallback Gemini 3.5 Flash-Lite",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 4000,
@@ -144,7 +176,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "const resp = $input.first()?.json || {};\nconst parts = resp?.candidates?.[0]?.content?.parts || [];\nconst rawText = parts\n  .filter((p) => !p.thought && typeof p.text === 'string')\n  .map((p) => p.text)\n  .join('')\n  .trim();\n\nif (!rawText) {\n  throw new Error('Reponse Gemini scoring vide : ' + JSON.stringify(resp).slice(0, 400));\n}\n\nconst cleanJson = rawText\n  .replace(/^```(?:json)?\\s*/i, '')\n  .replace(/\\s*```$/i, '')\n  .trim();\n\nconst parsed = JSON.parse(cleanJson);\nconst scores = Array.isArray(parsed?.scores) ? parsed.scores : [];\nreturn [{ json: { scores } }];\n"
+        "jsCode": "const resp = $input.first()?.json || {};\nconst parts = resp?.candidates?.[0]?.content?.parts || [];\nconst rawText = parts\n  .filter((p) => !p.thought && typeof p.text === 'string')\n  .map((p) => p.text)\n  .join('')\n  .trim();\n\nif (!rawText) {\n  throw new Error('Reponse Gemini scoring vide : ' + JSON.stringify(resp).slice(0, 400));\n}\n\nconst cleanJson = rawText\n  .replace(/^```(?:json)?\\s*/i, '')\n  .replace(/\\s*```$/i, '')\n  .trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(cleanJson);\n} catch (err) {\n  const repaired = cleanJson.replace(/(\"[^\"]*\")\\s*\\n\\s*\\]/g, '$1\\n  }\\n]');\n  parsed = JSON.parse(repaired);\n}\nconst scores = Array.isArray(parsed?.scores) ? parsed.scores : [];\nreturn [{ json: { scores } }];\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -187,7 +219,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "const data = $input.first()?.json || {};\nconst pending = Array.isArray(data.pending_to_notify) ? data.pending_to_notify : [];\n\nif (pending.length === 0) {\n  return [];\n}\n\nconst zoneLabel = {\n  loperhet: 'Loperhet / Brest',\n  lannion: 'Lannion',\n  caen: 'Caen',\n};\n\nconst embeds = pending.map((o) => {\n  const isStage = String(o.type_contrat || '').toLowerCase() === 'stage';\n  const badge = isStage ? 'STAGE ETE 2027' : 'ALTERNANCE 2 ANS';\n  const color = isStage ? 3447003 : 5793266;\n  const zTxt = zoneLabel[o.zone] || o.zone || 'Zone cible';\n  const loc = [o.ville, zTxt, o.trajet_tranche].filter(Boolean).join(' · ');\n  const act = o.entreprise_resume ? `\\n**Entreprise :** ${String(o.entreprise_resume).slice(0, 220)}` : '';\n  const sum = o.resume_ia ? String(o.resume_ia).slice(0, 320) : 'Nouvelle offre detectee correspondant a ton profil.';\n\n  return {\n    title: `[${badge}] ${String(o.titre || '').slice(0, 180)}`,\n    url: o.url_directe,\n    color,\n    description: `**${o.entreprise_nom}**${o.taille_categorie ? ` (${o.taille_categorie})` : ''} — **${o.score_ia}/100** (${o.domaine_ia || 'Tech'})\\n${loc}${act}\\n\\n${sum}\\n\\n[Ouvrir l'offre directe](${o.url_directe}) · [Suivre sur Career Radar](https://carriere.homelab)`,\n  };\n});\n\nconst batches = [];\nfor (let i = 0; i < embeds.length; i += 5) {\n  const sliceEmbeds = embeds.slice(i, i + 5);\n  const sliceIds = pending.slice(i, i + 5).map((o) => o.id);\n  const header = i === 0\n    ? `🎯 **Radar Stage & Alternance — ${pending.length} nouvelle(s) offre(s) pertinente(s)** (<https://carriere.homelab>)`\n    : '📌 **Suite des offres détectées**';\n  batches.push({\n    json: {\n      offerIds: sliceIds,\n      payload: {\n        content: header,\n        embeds: sliceEmbeds,\n      },\n    },\n  });\n}\n\nreturn batches;\n"
+        "jsCode": "const data = $input.first()?.json || {};\nconst pending = Array.isArray(data.pending_to_notify) ? data.pending_to_notify : [];\n\nif (pending.length === 0) {\n  return [];\n}\n\nconst zoneLabel = {\n  loperhet: 'Loperhet / Brest',\n  lannion: 'Lannion',\n  caen: 'Caen',\n};\n\nconst embeds = pending.map((o) => {\n  const isStage = String(o.type_contrat || '').toLowerCase() === 'stage';\n  const badge = isStage ? 'STAGE ETE 2027' : 'ALTERNANCE 2 ANS';\n  const color = isStage ? 3447003 : 5793266;\n  const zTxt = zoneLabel[o.zone] || o.zone || 'Zone cible';\n  const loc = [o.ville, zTxt, o.trajet_tranche].filter(Boolean).join(' · ');\n  const act = o.entreprise_resume ? `\\n**Entreprise :** ${String(o.entreprise_resume).slice(0, 220)}` : '';\n  const sum = o.resume_ia ? String(o.resume_ia).slice(0, 320) : 'Nouvelle offre detectee correspondant a ton profil.';\n\n  return {\n    title: `[${badge}] ${String(o.titre || '').slice(0, 180)}`,\n    url: o.url_directe,\n    color,\n    description: `**${o.entreprise_nom}**${o.taille_categorie ? ` (${o.taille_categorie})` : ''} — **${o.score_ia}/100** (${o.domaine_ia || 'Tech'})\\n${loc}${act}\\n\\n${sum}\\n\\n[Ouvrir l'offre directe](${o.url_directe}) · [Suivre sur Career Radar](https://carriere.homelab.lan)`,\n  };\n});\n\nconst batches = [];\nfor (let i = 0; i < embeds.length; i += 5) {\n  const sliceEmbeds = embeds.slice(i, i + 5);\n  const sliceIds = pending.slice(i, i + 5).map((o) => o.id);\n  const header = i === 0\n    ? `🎯 **Radar Stage & Alternance — ${pending.length} nouvelle(s) offre(s) pertinente(s)** (<https://carriere.homelab.lan>)`\n    : '📌 **Suite des offres détectées**';\n  batches.push({\n    json: {\n      offerIds: sliceIds,\n      payload: {\n        content: header,\n        embeds: sliceEmbeds,\n      },\n    },\n  });\n}\n\nreturn batches;\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -334,6 +366,24 @@
       ]
     },
     "Scorer Offres (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Parser Scores Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback Gemini 3.5 Flash-Lite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback Gemini 3.5 Flash-Lite": {
       "main": [
         [
           {

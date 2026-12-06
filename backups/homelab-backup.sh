@@ -29,7 +29,8 @@ mkdir -p \
     "$STAGE/homepage" \
     "$STAGE/adguard" \
     "$STAGE/tts" \
-    "$STAGE/carriere"
+    "$STAGE/carriere" \
+    "$STAGE/carriere-gpse"
 
 backup_sqlite() {
     local src_path="$1"
@@ -55,6 +56,8 @@ docker exec postgres-force pg_dump -U ethan --no-owner powertrack > "$STAGE/post
 docker exec postgres-force pg_dump -U ethan -Fc db_entrainement > "$STAGE/postgres/db_entrainement.dump"
 docker exec postgres-force pg_dump -U ethan -Fc carriere > "$STAGE/postgres/carriere.dump"
 docker exec postgres-force pg_dump -U ethan --no-owner carriere > "$STAGE/postgres/carriere.sql"
+docker exec postgres-force pg_dump -U ethan -Fc carriere_gpse > "$STAGE/postgres/carriere_gpse.dump"
+docker exec postgres-force pg_dump -U ethan --no-owner carriere_gpse > "$STAGE/postgres/carriere_gpse.sql"
 
 # 2. n8n SQLite DB, encryption config, and workflow JSON export
 N8N_DATA="/var/lib/docker/volumes/n8n-docker_n8n_data/_data"
@@ -139,6 +142,12 @@ done
 for car_item in Dockerfile docker-compose.yml .env init-carriere.sql app; do
     if [ -e "/home/ethan/carriere-docker/$car_item" ]; then
         cp -a "/home/ethan/carriere-docker/$car_item" "$STAGE/carriere/$car_item"
+    fi
+done
+
+for gpse_item in Dockerfile docker-compose.yml .env init-carriere-gpse.sql app; do
+    if [ -e "/home/ethan/carriere-gpse-docker/$gpse_item" ]; then
+        cp -a "/home/ethan/carriere-gpse-docker/$gpse_item" "$STAGE/carriere-gpse/$gpse_item"
     fi
 done
 

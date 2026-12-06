@@ -50,6 +50,12 @@
         description: Veille & suivi stages/alternances Cyber, IA, SysRes + Excel
         server: my-docker
         container: homelab-carriere
+    - Radar Stages GPSE:
+        icon: mdi-chip
+        href: https://stages-gpse.homelab.lan
+        description: Veille & suivi stages Génie Physique & Embarqué (<= 45 min Plouédern)
+        server: my-docker
+        container: homelab-carriere-gpse
     - n8n:
         icon: n8n.svg
         href: https://n8n.homelab

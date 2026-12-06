@@ -57,14 +57,14 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.geminiBody) }}",
         "options": {
-          "timeout": 60000
+          "timeout": 45000
         }
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -75,6 +75,38 @@
       ],
       "id": "hl-veille-gemini",
       "name": "Rédiger Script Podcast (Gemini)",
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hlGeminiApiKey01",
+          "name": "Veille Gemini API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => { const b = $('Collecter Sources RSS').first().json.geminiBody; return JSON.stringify({ ...b, generationConfig: { ...b.generationConfig, thinkingConfig: undefined } }); })() }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        650,
+        180
+      ],
+      "id": "hl-veille-gemini-fallback",
+      "name": "Fallback Gemini 3.5 Flash-Lite",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 4000,
@@ -149,7 +181,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://discord.com/api/v10/channels/YOUR_DISCORD_CHANNEL_ID/attachments",
+        "url": "https://discord.com/api/v10/channels/YOUR_DISCORD_VEILLE_CHANNEL_ID/attachments",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "discordBotApi",
         "sendBody": true,
@@ -192,7 +224,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://discord.com/api/v10/channels/YOUR_DISCORD_CHANNEL_ID/messages",
+        "url": "https://discord.com/api/v10/channels/YOUR_DISCORD_VEILLE_CHANNEL_ID/messages",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "discordBotApi",
         "sendBody": true,
@@ -253,6 +285,24 @@
       ]
     },
     "Rédiger Script Podcast (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Préparer Requête TTS",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback Gemini 3.5 Flash-Lite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback Gemini 3.5 Flash-Lite": {
       "main": [
         [
           {

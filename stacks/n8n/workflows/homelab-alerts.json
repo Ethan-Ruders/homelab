@@ -84,10 +84,8 @@
         },
         "channelId": {
           "__rl": true,
-          "value": "YOUR_DISCORD_CHANNEL_ID",
-          "mode": "list",
-          "cachedResultName": "général",
-          "cachedResultUrl": "https://discord.com/channels/YOUR_DISCORD_GUILD_ID/YOUR_DISCORD_CHANNEL_ID"
+          "value": "YOUR_DISCORD_INFRA_CHANNEL_ID",
+          "mode": "id"
         },
         "content": "={{ $json.message }}",
         "options": {}

@@ -1,0 +1,601 @@
+{
+  "id": "hlCarriereMail01",
+  "name": "Homelab - Radar Alertes Mail IMAP (Gemini + Discord)",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "15 8,12,16,20 * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "hl-mail-schedule",
+      "name": "Planification 4x/jour"
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        220
+      ],
+      "id": "hl-mail-manual",
+      "name": "Déclenchement Manuel / CLI"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://homelab-carriere:8000/api/internal/fetch-alert-emails?mailbox=gmail",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        -60
+      ],
+      "id": "hl-mail-fetch-gmail",
+      "name": "Lire Alertes Mail (Gmail)",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hlCarriereApiKey01",
+          "name": "Homelab Carriere API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://homelab-carriere:8000/api/internal/fetch-alert-emails?mailbox=enssat",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        160
+      ],
+      "id": "hl-mail-fetch-enssat",
+      "name": "Lire JobTeaser (ENSSAT)",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hlCarriereApiKey01",
+          "name": "Homelab Carriere API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "append"
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        520,
+        40
+      ],
+      "id": "hl-mail-merge",
+      "name": "Fusionner Boîtes Mail"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const inputs = $input.all().map((it) => it.json || {});\nconst emails = inputs.flatMap((d) => (Array.isArray(d.emails) ? d.emails : []));\nconst dismissUids = inputs.flatMap((d) => (Array.isArray(d.auto_dismiss_uids) ? d.auto_dismiss_uids : [])).map(String).filter(Boolean);\n\nif (emails.length === 0) {\n  return [{ json: { hasEmails: false, hasDismissOnly: dismissUids.length > 0, uids: [], dismissUids, offers: [] } }];\n}\n\nconst uids = emails.map((e) => String(e.uid || '')).filter(Boolean);\nconst compactEmails = emails.map((e) => ({\n  uid: e.uid,\n  mailbox: e.mailbox || 'gmail',\n  source: e.source_hint || 'mail:alerte',\n  subject: e.subject || '',\n  from: e.from || '',\n  text: String(e.body_text || '').slice(0, 4500),\n}));\n\nconst prompt = [\n  \"Tu es l'assistant carriere d'Ethan, etudiant en 1re annee d'ecole d'ingenieur informatique.\",\n  \"Analyse les e-mails d'alertes emploi ci-dessous (LinkedIn, France Travail, Welcome to the Jungle, HelloWork, Indeed, JobTeaser, etc.) et extrais UNIQUEMENT les vraies offres de STAGE ou d'ALTERNANCE pertinentes.\",\n  \"Regles strictes d'extraction :\",\n  \"- Contrats acceptes uniquement : 'stage' ou 'alternance' (ignorer les CDI/CDD non alternance, confirm/bienvenue/creation d'alerte/notification OAuth, pubs ou liens desabonnement -> retourner offers: [] pour ces e-mails).\",\n  \"- Exclure toute annonce publiee par une ecole, un CFA, un organisme de formation (CESI, Studi, ISCOD, OpenClassrooms, etc.) ou un salon/forum de recrutement (ne garder que de vrais employeurs).\",\n  \"- REGLE CAEN IMPERATIVE : EXCLURE IMPERATIVEMENT tous les STAGES situes a Caen ('zone'='caen' est acceptee UNIQUEMENT pour 'type_contrat'='alternance' ; seules 'loperhet' (Brest) et 'lannion' acceptent les stages ET l'alternance).\",\n  \"- Zones acceptees uniquement (rayon <= 30 min) : 'loperhet' (Brest, Plouzane, Guipavas, Gouesnou, Landerneau, Loperhet, Plougastel, Relecq), 'lannion' (Lannion, Perros-Guirec, Pleumeur-Bodou, Tregor), 'caen' (Caen, Colombelles, Herouville, Mondeville, Ifs, Carpiquet, Saint-Contest - alternance uniquement). Rejeter Paris, Rennes, Nantes, Lyon, Quimper, Rouen, etc.\",\n  \"- Si un stage mentionne explicitement > 12 semaines (ex: 4-6 mois, PFE 6 mois) ou fin apres le 20 aout, renseigne duree_semaines_min / duree_semaines_max / date_fin_stage pour que le filtre l'ecarte, ou omets-le.\",\n  \"- Utilise l'URL exacte [URL] presente dans l'e-mail pour url_directe. N'invente jamais d'URL.\",\n  \"- Bareme score_ia (0-100) : 80-100 Cybersecurite/IA/Data/Systemes&Reseaux/Cloud ; 60-79 Dev logiciel/DevOps/SI ; 30-54 Embarque pur/support N1 ; 0-29 hors-sujet.\",\n  \"- Retourne UNIQUEMENT un JSON valide : {\\\"offers\\\": [...]}.\",\n  '',\n  JSON.stringify(compactEmails),\n].join('\\n');\n\nconst geminiBody = {\n  contents: [{ role: 'user', parts: [{ text: prompt }] }],\n  generationConfig: {\n    responseMimeType: 'application/json',\n    responseSchema: {\n      type: 'OBJECT',\n      required: ['offers'],\n      properties: {\n        offers: {\n          type: 'ARRAY',\n          items: {\n            type: 'OBJECT',\n            required: [\n              'source',\n              'entreprise_nom',\n              'titre',\n              'type_contrat',\n              'zone',\n              'ville',\n              'url_directe',\n              'score_ia',\n              'domaine_ia',\n              'resume_ia',\n              'entreprise_resume'\n            ],\n            properties: {\n              source: { type: 'STRING' },\n              entreprise_nom: { type: 'STRING' },\n              titre: { type: 'STRING' },\n              type_contrat: { type: 'STRING' },\n              zone: { type: 'STRING' },\n              ville: { type: 'STRING' },\n              url_directe: { type: 'STRING' },\n              description: { type: 'STRING' },\n              score_ia: { type: 'INTEGER' },\n              domaine_ia: { type: 'STRING' },\n              resume_ia: { type: 'STRING' },\n              entreprise_resume: { type: 'STRING' },\n              duree_semaines_min: { type: 'INTEGER' },\n              duree_semaines_max: { type: 'INTEGER' },\n              date_debut_stage: { type: 'STRING' },\n              date_fin_stage: { type: 'STRING' }\n            }\n          }\n        }\n      }\n    },\n    temperature: 0.1,\n    maxOutputTokens: 8192,\n    thinkingConfig: { thinkingBudget: 256 }\n  }\n};\n\nreturn [{ json: { hasEmails: true, hasDismissOnly: false, uids, dismissUids, geminiBody } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        40
+      ],
+      "id": "hl-mail-prep-gemini",
+      "name": "Préparer Extraction Gemini Mail"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-mail-has-emails",
+              "leftValue": "={{ $json.hasEmails }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        40
+      ],
+      "id": "hl-mail-if",
+      "name": "Mails à traiter ?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.geminiBody) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        -60
+      ],
+      "id": "hl-mail-gemini",
+      "name": "Extraire & Scorer (Gemini)",
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hlGeminiApiKey01",
+          "name": "Veille Gemini API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => { const b = $('Préparer Extraction Gemini Mail').first().json.geminiBody; return JSON.stringify({ ...b, generationConfig: { ...b.generationConfig, thinkingConfig: undefined } }); })() }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1430,
+        50
+      ],
+      "id": "hl-mail-gemini-fallback",
+      "name": "Fallback Gemini 3.5 Flash-Lite",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hlGeminiApiKey01",
+          "name": "Veille Gemini API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const resp = $input.first()?.json || {};\nconst parts = resp?.candidates?.[0]?.content?.parts || [];\nconst rawText = parts\n  .filter((p) => !p.thought && typeof p.text === 'string')\n  .map((p) => p.text)\n  .join('')\n  .trim();\n\nif (!rawText) {\n  throw new Error('Reponse Gemini extraction mail vide : ' + JSON.stringify(resp).slice(0, 400));\n}\n\nconst cleanJson = rawText\n  .replace(/^```(?:json)?\\s*/i, '')\n  .replace(/\\s*```$/i, '')\n  .trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(cleanJson);\n} catch (err) {\n  const repaired = cleanJson.replace(/(\"[^\"]*\")\\s*\\n\\s*\\]/g, '$1\\n  }\\n]');\n  parsed = JSON.parse(repaired);\n}\n\nconst offers = Array.isArray(parsed?.offers) ? parsed.offers : [];\nconst prep = $('Préparer Extraction Gemini Mail').first()?.json || {};\nconst markSeenUids = [\n  ...(Array.isArray(prep.uids) ? prep.uids : []),\n  ...(Array.isArray(prep.dismissUids) ? prep.dismissUids : []),\n];\nreturn [{ json: { offers, mark_seen_uids: markSeenUids } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        -60
+      ],
+      "id": "hl-mail-parse-gemini",
+      "name": "Parser Offres Extraites"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-mail-has-dismiss",
+              "leftValue": "={{ $json.hasDismissOnly }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1300,
+        180
+      ],
+      "id": "hl-mail-if-dismiss",
+      "name": "Confirmations à archiver ?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const dismissUids = $input.first()?.json?.dismissUids || [];\nreturn [{ json: { offers: [], mark_seen_uids: dismissUids } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        180
+      ],
+      "id": "hl-mail-prep-dismiss",
+      "name": "Préparer Archivage Sans Gemini"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://homelab-carriere:8000/api/internal/ingest-email-offers",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ offers: $json.offers || [], mark_seen_uids: $json.mark_seen_uids || [] }) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1820,
+        -60
+      ],
+      "id": "hl-mail-ingest",
+      "name": "Ingérer Offres Mail",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hlCarriereApiKey01",
+          "name": "Homelab Carriere API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const data = $input.first()?.json || {};\nconst pending = Array.isArray(data.pending_to_notify) ? data.pending_to_notify : [];\n\nif (pending.length === 0) {\n  return [];\n}\n\nconst zoneLabel = {\n  loperhet: 'Loperhet / Brest',\n  lannion: 'Lannion',\n  caen: 'Caen',\n};\n\nconst embeds = pending.map((o) => {\n  const isStage = String(o.type_contrat || '').toLowerCase() === 'stage';\n  const badge = isStage ? 'STAGE ETE 2027' : 'ALTERNANCE 2 ANS';\n  const color = isStage ? 3447003 : 5793266;\n  const zTxt = zoneLabel[o.zone] || o.zone || 'Zone cible';\n  const srcTag = String(o.source || '').startsWith('mail:') ? ` · ${o.source}` : '';\n  const loc = [o.ville, zTxt, o.trajet_tranche].filter(Boolean).join(' · ') + srcTag;\n  const act = o.entreprise_resume ? `\\n**Entreprise :** ${String(o.entreprise_resume).slice(0, 220)}` : '';\n  const sum = o.resume_ia ? String(o.resume_ia).slice(0, 320) : 'Nouvelle offre detectee via alerte mail.';\n\n  return {\n    title: `[${badge}] ${String(o.titre || '').slice(0, 180)}`,\n    url: o.url_directe,\n    color,\n    description: `**${o.entreprise_nom}**${o.taille_categorie ? ` (${o.taille_categorie})` : ''} — **${o.score_ia}/100** (${o.domaine_ia || 'Tech'})\\n${loc}${act}\\n\\n${sum}\\n\\n[Ouvrir l'offre directe](${o.url_directe}) · [Suivre sur Career Radar](https://carriere.homelab.lan)`,\n  };\n});\n\nconst batches = [];\nfor (let i = 0; i < embeds.length; i += 5) {\n  const sliceEmbeds = embeds.slice(i, i + 5);\n  const sliceIds = pending.slice(i, i + 5).map((o) => o.id);\n  const header = i === 0\n    ? `📬 **Radar Alertes Mail — ${pending.length} nouvelle(s) offre(s) pertinente(s)** (<https://carriere.homelab.lan>)`\n    : '📌 **Suite des offres détectées**';\n  batches.push({\n    json: {\n      offerIds: sliceIds,\n      payload: {\n        content: header,\n        embeds: sliceEmbeds,\n      },\n    },\n  });\n}\n\nreturn batches;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        -60
+      ],
+      "id": "hl-mail-format-discord",
+      "name": "Formater Embeds Discord"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://discord.com/api/v10/channels/YOUR_DISCORD_CAREER_CHANNEL_ID/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "discordBotApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2340,
+        -60
+      ],
+      "id": "hl-mail-post-discord",
+      "name": "Poster Discord (#stages-alternance)",
+      "credentials": {
+        "discordBotApi": {
+          "id": "tyT57vWVjdJ9LpWt",
+          "name": "Discord Bot account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const items = $('Formater Embeds Discord').all();\nconst ids = items.flatMap((it) => Array.isArray(it.json?.offerIds) ? it.json.offerIds : []);\nif (ids.length === 0) {\n  return [];\n}\nreturn [{ json: { ids } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2600,
+        -60
+      ],
+      "id": "hl-mail-collect-ids",
+      "name": "Préparer Mark Notified"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://homelab-carriere:8000/api/internal/mark-notified",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ids: $json.ids }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        -60
+      ],
+      "id": "hl-mail-mark-notified",
+      "name": "Marquer Offres Notifiées",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hlCarriereApiKey01",
+          "name": "Homelab Carriere API Key"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Planification 4x/jour": {
+      "main": [
+        [
+          {
+            "node": "Lire Alertes Mail (Gmail)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Lire JobTeaser (ENSSAT)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Déclenchement Manuel / CLI": {
+      "main": [
+        [
+          {
+            "node": "Lire Alertes Mail (Gmail)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Lire JobTeaser (ENSSAT)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire Alertes Mail (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "Fusionner Boîtes Mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire JobTeaser (ENSSAT)": {
+      "main": [
+        [
+          {
+            "node": "Fusionner Boîtes Mail",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Fusionner Boîtes Mail": {
+      "main": [
+        [
+          {
+            "node": "Préparer Extraction Gemini Mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer Extraction Gemini Mail": {
+      "main": [
+        [
+          {
+            "node": "Mails à traiter ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mails à traiter ?": {
+      "main": [
+        [
+          {
+            "node": "Extraire & Scorer (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Confirmations à archiver ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmations à archiver ?": {
+      "main": [
+        [
+          {
+            "node": "Préparer Archivage Sans Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Préparer Archivage Sans Gemini": {
+      "main": [
+        [
+          {
+            "node": "Ingérer Offres Mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraire & Scorer (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Parser Offres Extraites",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback Gemini 3.5 Flash-Lite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback Gemini 3.5 Flash-Lite": {
+      "main": [
+        [
+          {
+            "node": "Parser Offres Extraites",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parser Offres Extraites": {
+      "main": [
+        [
+          {
+            "node": "Ingérer Offres Mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingérer Offres Mail": {
+      "main": [
+        [
+          {
+            "node": "Formater Embeds Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formater Embeds Discord": {
+      "main": [
+        [
+          {
+            "node": "Poster Discord (#stages-alternance)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poster Discord (#stages-alternance)": {
+      "main": [
+        [
+          {
+            "node": "Préparer Mark Notified",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer Mark Notified": {
+      "main": [
+        [
+          {
+            "node": "Marquer Offres Notifiées",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris"
+  },
+  "tags": []
+}

@@ -188,6 +188,9 @@
     .b-score-lo { background: rgba(148, 163, 184, 0.15); color: #94a3b8; }
     .b-fit-ok { background: rgba(34, 197, 94, 0.16); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.35); }
     .b-fit-ko { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
+    .b-age-green { background: rgba(34, 197, 94, 0.16); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.35); }
+    .b-age-orange { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.38); }
+    .b-age-red { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
     .stage-meta { display: flex; flex-direction: column; gap: 4px; margin-top: 5px; }
     .field-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
     select.status-sel {
@@ -395,7 +398,7 @@
         <option value="caen">Caen</option>
       </select>
       <select id="f-offres-statut">
-        <option value="">Actives (hors ignorées)</option>
+        <option value="">Actives (hors ignorées / expirées)</option>
         <option value="À voir">À voir</option>
         <option value="À postuler">À postuler</option>
         <option value="Postulée">Postulée</option>
@@ -405,6 +408,7 @@
         <option value="Accepté">Accepté</option>
         <option value="Refusée">Refusée</option>
         <option value="Ignorée">Ignorée</option>
+        <option value="Expirée">Expirée</option>
       </select>
       <select id="f-offres-score">
         <option value="">Tout score</option>
@@ -454,7 +458,7 @@
         <option value="caen">Caen</option>
       </select>
       <select id="f-sel-statut">
-        <option value="">Actives (hors ignorées)</option>
+        <option value="">Actives (hors ignorées / expirées)</option>
         <option value="À voir">À voir</option>
         <option value="À postuler">À postuler</option>
         <option value="Postulée">Postulée</option>
@@ -464,6 +468,7 @@
         <option value="Accepté">Accepté</option>
         <option value="Refusée">Refusée</option>
         <option value="Ignorée">Ignorée</option>
+        <option value="Expirée">Expirée</option>
       </select>
       <select id="f-sel-stage-fit" title="Filtrer les stages selon durée (10–12 sem.) et période (27 mai → mi-août)">
         <option value="">Stage : toutes durées / dates</option>
@@ -614,7 +619,7 @@
 <div class="toast" id="toast"></div>
 
 <script>
-const OFFER_STATUTS = ["À voir", "À postuler", "Postulée", "Relancée", "Entretien", "En attente", "Accepté", "Refusée", "Ignorée"];
+const OFFER_STATUTS = ["À voir", "À postuler", "Postulée", "Relancée", "Entretien", "En attente", "Accepté", "Refusée", "Ignorée", "Expirée"];
 const ENT_STATUTS = ["Non contactée", "À contacter", "Contactée", "Relancée", "Entretien", "En attente", "Refus", "Écartée"];
 const ZONE_LABELS = { loperhet: "Loperhet / Brest", lannion: "Lannion", caen: "Caen" };
 
@@ -665,11 +670,27 @@ function scoreBadge(score) {
   return `<span class="badge ${cls}">${score}/100</span>`;
 }
 
+function ageBadge(o) {
+  const age = Number(o.age_jours);
+  if (!Number.isFinite(age)) return "";
+  const isStage = o.type_contrat === "stage";
+  const maxDays = Number(o.expire_apres_jours) || (isStage ? 40 : 60);
+  const cls = isStage
+    ? (age <= 10 ? "b-age-green" : age <= 25 ? "b-age-orange" : "b-age-red")
+    : (age <= 14 ? "b-age-green" : age <= 39 ? "b-age-orange" : "b-age-red");
+  const label = age === 0 ? "Aujourd'hui" : age === 1 ? "Hier" : `il y a ${age}j`;
+  const refDate = o.date_publication || (o.created_at ? String(o.created_at).slice(0, 10) : "");
+  const tip = o.has_date_pub && o.date_publication
+    ? `Publiée le ${o.date_publication} · expire après ${maxDays}j (si non suivie)`
+    : `Collectée le ${refDate} (date de publication N/C) · expire après ${maxDays}j`;
+  return `<span class="badge ${cls}" title="${esc(tip)}">🕒 ${esc(label)}</span>`;
+}
+
 async function loadStats() {
   const st = await api("/api/stats");
   const byStat = Object.fromEntries(st.offres_par_statut.map(x => [x.statut, x.total]));
-  const ignoredCount = (byStat["Ignorée"] || 0) + (byStat["Ignoré"] || 0);
-  const totalOffres = st.offres_par_statut.reduce((a, b) => a + b.total, 0) - ignoredCount;
+  const hiddenCount = (byStat["Ignorée"] || 0) + (byStat["Ignoré"] || 0) + (byStat["Expirée"] || 0) + (byStat["Expiré"] || 0);
+  const totalOffres = st.offres_par_statut.reduce((a, b) => a + b.total, 0) - hiddenCount;
   const byContrat = Object.fromEntries((st.offres_par_contrat || []).map(x => [x.type_contrat, x.total]));
   const stageCnt = byContrat["stage"] || 0;
   const altCnt = byContrat["alternance"] || 0;
@@ -792,6 +813,7 @@ function renderOfferRow(o) {
       <td>${scoreBadge(o.score_ia)}<div class="muted" style="margin-top:4px;">${esc(o.domaine_ia || o.source)}</div></td>
       <td>
         <span class="badge ${o.type_contrat === 'stage' ? 'b-stage' : 'b-alt'}">${o.type_contrat === 'stage' ? 'STAGE ÉTÉ' : 'ALTERNANCE'}</span>
+        <div style="margin-top:5px;">${ageBadge(o)}</div>
         ${renderStageTimingBadges(o)}
       </td>
       <td>
@@ -1015,7 +1037,7 @@ function openOfferDrawer(id) {
       <h2>${esc(o.titre)}</h2>
       <button class="btn" onclick="closeDrawer()">Fermer</button>
     </div>
-    <div class="muted">${esc(o.entreprise_nom)} · ${esc(o.ville || "")} (${esc(o.zone)}) · <a href="${safeUrl(o.url_directe)}" target="_blank" rel="noopener noreferrer">Ouvrir l'annonce ↗</a></div>
+    <div class="muted">${esc(o.entreprise_nom)} · ${esc(o.ville || "")} (${esc(o.zone)}) · ${ageBadge(o)} · <a href="${safeUrl(o.url_directe)}" target="_blank" rel="noopener noreferrer">Ouvrir l'annonce ↗</a></div>
     <div class="field" style="display:flex; align-items:center; gap:8px;">
       <input type="checkbox" id="d-o-starred" style="width:auto;" ${o.is_starred ? "checked" : ""} />
       <label for="d-o-starred" style="margin:0; cursor:pointer; color:#facc15;">&#9733; Pointée dans ma sélection</label>
