@@ -38,6 +38,12 @@
           password: "{{HOMEPAGE_VAR_ADGUARD_PASSWORD}}"
 
 - Applications & Données:
+    - PowerTrack:
+        icon: mdi-dumbbell
+        href: https://powertrack.homelab.lan
+        description: Application web PowerTrack (version compilée)
+        server: my-docker
+        container: homelab-powertrack
     - Career Radar:
         icon: mdi-briefcase-search
         href: https://carriere.homelab.lan

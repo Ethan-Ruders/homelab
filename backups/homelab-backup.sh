@@ -4,8 +4,9 @@ set -euo pipefail
 umask 077
 
 BACKUP_DIR="/home/ethan/backups/homelab"
-STAGE="$(mktemp -d /tmp/homelab-backup.XXXXXX)"
-trap 'rm -rf "$STAGE"' EXIT
+WORK_DIR="$(mktemp -d /tmp/homelab-backup.XXXXXX)"
+STAGE="$WORK_DIR/stage"
+trap 'rm -rf "$WORK_DIR"' EXIT
 
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
@@ -181,11 +182,11 @@ if [ ! -s "$AGE_PUB_FILE" ]; then
 fi
 
 TS="$(date +%Y%m%d_%H%M%S)"
-ARCHIVE_TMP="$STAGE/homelab_backup_${TS}.tar.gz"
+ARCHIVE_TMP="$WORK_DIR/homelab_backup_${TS}.tar.gz"
 ARCHIVE_AGE_TMP="$BACKUP_DIR/.homelab_backup_${TS}.tar.gz.age.tmp"
 ARCHIVE_FINAL="$BACKUP_DIR/homelab_backup_${TS}.tar.gz.age"
 
-tar -czf "$ARCHIVE_TMP" -C "$STAGE" --exclude="homelab_backup_${TS}.tar.gz" .
+tar -czf "$ARCHIVE_TMP" -C "$STAGE" .
 tar -tzf "$ARCHIVE_TMP" > /dev/null
 age -R "$AGE_PUB_FILE" -o "$ARCHIVE_AGE_TMP" "$ARCHIVE_TMP"
 rm -f "$ARCHIVE_TMP"

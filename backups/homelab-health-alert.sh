@@ -237,12 +237,12 @@ case "${1:-}" in
     --daily-check)
         issues=()
         severity="warning"
-        LATEST="/home/ethan/backups/homelab/latest.tar.gz"
+        LATEST="/home/ethan/backups/homelab/latest.tar.gz.age"
         CERT="/home/ethan/homelab-ca/wildcard.homelab.crt"
 
         if [ ! -e "$LATEST" ]; then
             severity="critical"
-            issues+=("Archive latest.tar.gz absente dans /home/ethan/backups/homelab/.")
+            issues+=("Archive latest.tar.gz.age absente dans /home/ethan/backups/homelab/.")
         else
             age_sec="$(python3 -c 'import os, time, sys; p = os.path.realpath(sys.argv[1]); print(int(time.time() - os.path.getmtime(p)))' "$LATEST")"
             if [ "$age_sec" -gt 93600 ]; then
