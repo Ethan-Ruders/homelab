@@ -18,6 +18,11 @@ ZONES: dict[str, dict[str, Any]] = {
         "lat": 48.7321,
         "lon": -3.4591,
     },
+    "rennes": {
+        "label": "Rennes / Rennes Métropole",
+        "lat": 48.1173,
+        "lon": -1.6778,
+    },
     "caen": {
         "label": "Caen / Caen la Mer",
         "lat": 49.1829,

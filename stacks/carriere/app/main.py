@@ -280,6 +280,7 @@ def _stage_filter_clause(mode: str, alias: str = "o.") -> str:
 @app.get("/spontanees", response_class=HTMLResponse)
 @app.get("/spontanees/loperhet", response_class=HTMLResponse)
 @app.get("/spontanees/lannion", response_class=HTMLResponse)
+@app.get("/spontanees/rennes", response_class=HTMLResponse)
 @app.get("/spontanees/caen", response_class=HTMLResponse)
 @app.get("/entreprises", response_class=HTMLResponse)
 def index(request: Request):

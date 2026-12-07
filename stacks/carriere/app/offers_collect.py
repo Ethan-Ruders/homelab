@@ -48,6 +48,13 @@ ZONE_CITIES: dict[str, tuple[str, ...]] = {
         "BEGARD", "TONQUEDEC", "PLESTIN", "LOUANNEC", "ROSPEZ", "PLOULEC",
         "COTES D ARMOR", "COTES-D'ARMOR", "22",
     ),
+    "rennes": (
+        "RENNES", "CESSON", "SEVIGNE", "BRUZ", "SAINT GREGOIRE", "SAINT-GREGOIRE",
+        "PACE", "BETTON", "CHANTEPIE", "VERN SUR SEICHE", "VERN-SUR-SEICHE",
+        "SAINT JACQUES DE LA LANDE", "SAINT-JACQUES-DE-LA-LANDE", "THORIGNE",
+        "FOUILLARD", "CHARTRES DE BRETAGNE", "MORDELLES", "LE RHEU", "VEZIN",
+        "NOYAL", "ACIGNE", "CHAVAGNE", "ILLE ET VILAINE", "ILLE-ET-VILAINE", "35",
+    ),
     "caen": (
         "CAEN", "COLOMBELLES", "HEROUVILLE", "MONDEVILLE", "IFS", "CARPIQUET",
         "CONTEST", "FLEURY", "CORMELLES", "OUISTREHAM", "BIEVILLE", "GIBERVILLE",
@@ -1246,7 +1253,7 @@ def _collect_ovhcloud(
     seen_paths: set[str] = set()
     headers = {"User-Agent": _BROWSER_UA, "Accept": "text/html,application/xhtml+xml"}
 
-    zone_default_city = {"loperhet": "Brest", "lannion": "Lannion", "caen": "Caen"}
+    zone_default_city = {"loperhet": "Brest", "lannion": "Lannion", "rennes": "Rennes", "caen": "Caen"}
     for q in ("stage", "alternance"):
         resp = _request_with_retry(
             client,
@@ -1381,7 +1388,7 @@ def _collect_france_travail(client: httpx.Client, zones: dict[str, dict[str, Any
         raise RuntimeError("France Travail OAuth returned empty access_token")
 
     headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
-    ft_zones = (("loperhet", "29140"), ("lannion", "22113"), ("caen", "14118"))
+    ft_zones = (("loperhet", "29140"), ("lannion", "22113"), ("rennes", "35238"), ("caen", "14118"))
     queries: tuple[dict[str, str], ...] = (
         {"natureContrat": "E2"},
         {"natureContrat": "FS"},
@@ -1460,7 +1467,7 @@ def _collect_adzuna(client: httpx.Client, zones: dict[str, dict[str, Any]]) -> l
         return []
     out: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
-    city_map = {"loperhet": "Brest", "lannion": "Lannion", "caen": "Caen"}
+    city_map = {"loperhet": "Brest", "lannion": "Lannion", "rennes": "Rennes", "caen": "Caen"}
     what_or = (
         "cybersecurite cyber securite informatique linux cloud devops python "
         "data ia reseaux systemes developpeur logiciel software engineer infrastructure telecom"

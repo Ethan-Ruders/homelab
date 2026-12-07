@@ -346,6 +346,7 @@
         <button class="dropdown-item" onclick="openSpontaneesView('')"><span>Toutes les cibles</span><span class="badge b-zone" id="dd-spont-all">0</span></button>
         <button class="dropdown-item" onclick="openSpontaneesView('loperhet')"><span>Loperhet / Brest</span><span class="badge b-lba" id="dd-spont-loperhet">0</span></button>
         <button class="dropdown-item" onclick="openSpontaneesView('lannion')"><span>Lannion</span><span class="badge b-lba" id="dd-spont-lannion">0</span></button>
+        <button class="dropdown-item" onclick="openSpontaneesView('rennes')"><span>Rennes</span><span class="badge b-lba" id="dd-spont-rennes">0</span></button>
         <button class="dropdown-item" onclick="openSpontaneesView('caen')"><span>Caen</span><span class="badge b-lba" id="dd-spont-caen">0</span></button>
       </div>
     </div>
@@ -395,6 +396,7 @@
         <option value="">Toutes zones</option>
         <option value="loperhet">Loperhet / Brest</option>
         <option value="lannion">Lannion</option>
+        <option value="rennes">Rennes</option>
         <option value="caen">Caen</option>
       </select>
       <select id="f-offres-statut">
@@ -455,6 +457,7 @@
         <option value="">Toutes zones</option>
         <option value="loperhet">Loperhet / Brest</option>
         <option value="lannion">Lannion</option>
+        <option value="rennes">Rennes</option>
         <option value="caen">Caen</option>
       </select>
       <select id="f-sel-statut">
@@ -503,6 +506,7 @@
       <button class="subtab-btn active" data-zone="" onclick="openSpontaneesView('')">Toutes les cibles (<span id="sub-spont-all">0</span>)</button>
       <button class="subtab-btn" data-zone="loperhet" onclick="openSpontaneesView('loperhet')">Loperhet / Brest (<span id="sub-spont-loperhet">0</span>)</button>
       <button class="subtab-btn" data-zone="lannion" onclick="openSpontaneesView('lannion')">Lannion (<span id="sub-spont-lannion">0</span>)</button>
+      <button class="subtab-btn" data-zone="rennes" onclick="openSpontaneesView('rennes')">Rennes (<span id="sub-spont-rennes">0</span>)</button>
       <button class="subtab-btn" data-zone="caen" onclick="openSpontaneesView('caen')">Caen (<span id="sub-spont-caen">0</span>)</button>
     </div>
     <div class="filters">
@@ -561,6 +565,7 @@
         <option value="">Toutes zones</option>
         <option value="loperhet">Loperhet / Brest</option>
         <option value="lannion">Lannion</option>
+        <option value="rennes">Rennes</option>
         <option value="caen">Caen</option>
       </select>
       <select id="f-ent-trajet">
@@ -621,7 +626,7 @@
 <script>
 const OFFER_STATUTS = ["À voir", "À postuler", "Postulée", "Relancée", "Entretien", "En attente", "Accepté", "Refusée", "Ignorée", "Expirée"];
 const ENT_STATUTS = ["Non contactée", "À contacter", "Contactée", "Relancée", "Entretien", "En attente", "Refus", "Écartée"];
-const ZONE_LABELS = { loperhet: "Loperhet / Brest", lannion: "Lannion", caen: "Caen" };
+const ZONE_LABELS = { loperhet: "Loperhet / Brest", lannion: "Lannion", rennes: "Rennes", caen: "Caen" };
 
 let offersCache = [];
 let starredCache = [];
@@ -723,10 +728,12 @@ async function loadStats() {
   document.getElementById("dd-spont-all").textContent = spontAll;
   document.getElementById("dd-spont-loperhet").textContent = spontByZone["loperhet"] || 0;
   document.getElementById("dd-spont-lannion").textContent = spontByZone["lannion"] || 0;
+  document.getElementById("dd-spont-rennes").textContent = spontByZone["rennes"] || 0;
   document.getElementById("dd-spont-caen").textContent = spontByZone["caen"] || 0;
   document.getElementById("sub-spont-all").textContent = spontAll;
   document.getElementById("sub-spont-loperhet").textContent = spontByZone["loperhet"] || 0;
   document.getElementById("sub-spont-lannion").textContent = spontByZone["lannion"] || 0;
+  document.getElementById("sub-spont-rennes").textContent = spontByZone["rennes"] || 0;
   document.getElementById("sub-spont-caen").textContent = spontByZone["caen"] || 0;
 
   const sf = st.stages_filtre || {};
@@ -1167,7 +1174,7 @@ function openNewOfferModal() {
         <div class="field"><label>Date fin stage</label><input type="date" id="n-o-dend" /></div>
       </div>
     </div>
-    <div class="field"><label>Zone</label><select id="n-o-zone"><option value="loperhet">Loperhet / Brest</option><option value="lannion">Lannion</option><option value="caen">Caen</option></select></div>
+    <div class="field"><label>Zone</label><select id="n-o-zone"><option value="loperhet">Loperhet / Brest</option><option value="lannion">Lannion</option><option value="rennes">Rennes</option><option value="caen">Caen</option></select></div>
     <div class="field"><label>Ville</label><input id="n-o-ville" /></div>
     <div class="field"><label>Lien direct vers l'offre *</label><input id="n-o-url" placeholder="https://..." /></div>
     <div class="field"><label>Activité entreprise (anti-trou de mémoire)</label><textarea id="n-o-eresume"></textarea></div>
@@ -1214,7 +1221,7 @@ function openNewCompanyModal() {
       <button class="btn" onclick="closeDrawer()">Fermer</button>
     </div>
     <div class="field"><label>Nom *</label><input id="n-e-nom" /></div>
-    <div class="field"><label>Zone</label><select id="n-e-zone"><option value="loperhet">Loperhet / Brest</option><option value="lannion">Lannion</option><option value="caen">Caen</option></select></div>
+    <div class="field"><label>Zone</label><select id="n-e-zone"><option value="loperhet">Loperhet / Brest</option><option value="lannion">Lannion</option><option value="rennes">Rennes</option><option value="caen">Caen</option></select></div>
     <div class="field"><label>Ville</label><input id="n-e-ville" /></div>
     <div class="field"><label>Temps de trajet</label><select id="n-e-trj"><option value="<=20min">&le; 20 min</option><option value="20-30min">20-30 min</option></select></div>
     <div class="field"><label>Taille</label><select id="n-e-tai"><option value="Grand groupe">Grand groupe</option><option value="ETI">ETI</option><option value="PME">PME</option></select></div>
@@ -1401,7 +1408,7 @@ if (p === "/offres/stages") {
   switchTab("selection", "/selection");
 } else if (p.startsWith("/spontanees/")) {
   const z = p.replace("/spontanees/", "");
-  if (["loperhet", "lannion", "caen"].includes(z)) {
+  if (["loperhet", "lannion", "rennes", "caen"].includes(z)) {
     currentSpontZone = z;
     setActiveSubtab("spontanees-subtabs", z);
     switchTab("spontanees", p);

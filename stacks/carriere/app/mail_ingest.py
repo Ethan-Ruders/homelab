@@ -39,7 +39,7 @@ _SKIP_TAGS = {"script", "style", "noscript", "head"}
 _INVISIBLE_CHARS_RE = re.compile(r"[\u00ad\u034f\u200b-\u200f\u2060\u2800\ufeff]+")
 
 _OUT_OF_ZONE_CITIES = (
-    "PARIS", "LYON", "NANTES", "RENNES", "MARSEILLE", "TOULOUSE", "BORDEAUX",
+    "PARIS", "LYON", "NANTES", "MARSEILLE", "TOULOUSE", "BORDEAUX",
     "LILLE", "STRASBOURG", "MONTPELLIER", "NICE", "TOURS", "ANGERS",
     "QUIMPER", "VANNES", "LORIENT", "ROUEN", "LE HAVRE", "CHERBOURG",
 )
