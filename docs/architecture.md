@@ -1,11 +1,33 @@
 # Architecture du Homelab
 
-## 1. Machines virtuelles Proxmox VE
+## 1. Hôte physique et machines virtuelles Proxmox VE
 
-| VMID | Nom | Rôle | RAM allouée | Disque système |
-| :---: | :--- | :--- | :---: | :---: |
-| `100` | `OPNsense-FW` | Pare-feu, routage inter-réseaux et serveur VPN WireGuard | 2 Go | 32 Go |
-| `101` | `Serveur-Linux` | Hôte Ubuntu / Docker hébergeant l'ensemble des stacks applicatives | 4 Go | 50 Go |
+### Hôte `homelab` (`192.168.1.200`, Proxmox VE 9.3)
+
+| Composant | Détail |
+| :--- | :--- |
+| Machine | Dell Precision T1700 (carte mère `048DY8`, socket LGA 1150) |
+| CPU | Intel Xeon E3-1241 v3 (4 cœurs / 8 threads, 3,5 → 3,9 GHz, VT-d actif, pas d'iGPU) |
+| RAM | **32 Go** DDR3-1600 non-ECC (4 × 8 Go, maximum de la carte mère), validée `memtester` le 07/12/2026 (0 erreur) |
+| Disque système (`sda`) | HDD Seagate 1 To (`ST1000DM003`) : stockages Proxmox `local` (ISO, templates) et `local-lvm` (disques des VMs) |
+| Disque données (`sdb`) | **HDD HGST Ultrastar 7K4000 4 To** (`ext4`, label `hdd-4to`, monté par UUID sur `/mnt/hdd-4to` avec `nofail`), stockage Proxmox `hdd-4to` (`backup`, `iso`, `vztmpl`, `images`, `rootdir`). SMART long OK le 08/12/2026 |
+| GPU | AMD FirePro W2100 (2 Go) : sert uniquement à la console locale, isolée dans son propre groupe IOMMU |
+
+### Machines virtuelles et conteneurs (répartition du 07/12/2026)
+
+| VMID | Nom | Rôle | RAM allouée | Disque système | Démarrage auto |
+| :---: | :--- | :--- | :---: | :---: | :---: |
+| `100` | `OPNsense-FW` | Pare-feu, routage inter-réseaux, relais DNS (`192.168.1.22`) et serveur VPN WireGuard | 4 Go | 32 Go | ordre `1` |
+| `101` | `Serveur-Linux` | Hôte Ubuntu 26.04 / Docker (`10.0.0.74`) hébergeant l'ensemble des stacks applicatives | 12 Go | 100 Go | ordre `2` |
+| `102` | `devbox` (CT LXC non privilégié) | Environnement de développement (`10.0.0.80`), isolé du LAN par `nftables` (sortie Internet uniquement) | 4 Go | 60 Go | ordre `3` |
+
+Environ **12 Go de RAM** restent libres pour l'hôte Proxmox et de futurs services.
+
+### Réseaux
+- **`192.168.1.0/24`** : réseau de la box FAI (hôte Proxmox, WAN d'OPNsense `192.168.1.22`, postes de la maison).
+- **`10.0.0.0/24`** : LAN interne derrière OPNsense (`vmbr1`, passerelle `10.0.0.1`).
+- **`10.10.10.0/24`** : clients du VPN WireGuard.
+- Les postes de la maison utilisent **`192.168.1.22`** comme unique serveur DNS (OPNsense relaie vers AdGuard Home sur `Serveur-Linux`).
 
 ---
 
@@ -13,12 +35,15 @@
 
 ### Réseau Docker partagé (`homelab-net`)
 - Le réseau bridge `homelab-net` est déclaré par [`stacks/core/docker-compose.yml`](../stacks/core/docker-compose.yml) et consommé en tant que `external: true` par les autres stacks.
-- **Isolation PostgreSQL :** Le conteneur `postgres-force` n'expose pas le port `5432` sur l'hôte Linux. Seuls les conteneurs membres de `homelab-net` (`n8n`, `metabase`, etc.) peuvent s'y connecter en interne.
+- **Isolation PostgreSQL (`db-net`) :** Le conteneur `postgres-force` n'expose pas le port `5432` sur l'hôte et n'est attaché qu'au réseau Docker interne `db-net` (`--internal`). Seuls `n8n`, `homelab-carriere` et `homelab-carriere-gpse` (membres de `db-net` + `homelab-net`) peuvent l'atteindre.
+- **Accès au socket Docker (`socket-proxy-net`) :** Aucun conteneur applicatif ne monte `/var/run/docker.sock`. `alloy` et `homepage` passent par `docker-socket-proxy` (lecture seule : `CONTAINERS`, `INFO`, `EVENTS`, `NETWORKS`, `POST=0`) sur le réseau interne `socket-proxy-net`.
+- **Durcissement des conteneurs :** toutes les stacks ont `no-new-privileges`, `mem_limit`, `pids_limit` et `cap_drop: [ALL]` (avec des `cap_add` minimaux pour `authelia` et `cadvisor`, qui n'est plus `privileged`).
+- **Pare-feu `Serveur-Linux` :** UFW n'accepte que `10.0.0.0/24` et `10.10.10.0/24`, plus `53`, `80`, `443` et `222` depuis `192.168.1.0/24`. La chaîne `DOCKER-USER` (persistée dans `/etc/ufw/after.rules`) applique le même filtrage aux ports publiés par Docker.
 - **Interfaces d'administration restreintes :** L'interface Web de Nginx Proxy Manager (`:81`) et celle de Prometheus (`:9090`) ne sont bindées que sur `127.0.0.1` côté hôte et sont accessibles via reverse proxy HTTPS ou tunnel SSH.
 
 ### Résolution DNS, SSO et PKI privée (`*.homelab` & `*.homelab.lan`)
 1. **DNS (`adguard-home`) :** Résout les zones internes `*.homelab` et `*.homelab.lan` sur le réseau local et à travers le tunnel WireGuard.
-2. **Autorité de certification interne (`pki/ca.cnf`) :** Définit l'autorité racine `Ethan Homelab Root CA` (`C = FR`, `O = Homelab`). La clé privée de la CA reste strictement hors Git sur le serveur.
+2. **Autorité de certification interne (`pki/ca.cnf`) :** Définit l'autorité racine `Ethan Homelab Root CA` (`C = FR`, `O = Homelab`). Depuis le 01/12/2026, la clé privée de la CA n'est plus sur le serveur : elle est conservée hors ligne (et chiffrée `age`) sur le poste d'administration, jamais dans Git. Pour émettre un nouveau certificat, il faut la ramener temporairement.
 3. **Certificat serveur multi-domaines (`pki/leaf.cnf`) :** Couvre les SAN suivants :
    `n8n.homelab`, `gitea.homelab`, `grafana.homelab`, `npm.homelab`, `adguard.homelab`, `metabase.homelab`, `prometheus.homelab`, `opnsense.homelab`, `proxmox.homelab`, `homelab`, `anisette.homelab`, `carriere.homelab`, `*.homelab.lan`, `homelab.lan`.
 4. **Terminaison TLS (`nginx-proxy-manager`) :** Présente le certificat wildcard/SAN signé par la Root CA et transfère les requêtes en HTTP interne sur `homelab-net`. Les postes et l'iPhone ne doivent faire confiance qu'au certificat public racine (`homelab-root-ca.crt`).
@@ -72,7 +97,7 @@ La stack [`stacks/monitoring/docker-compose.yml`](../stacks/monitoring/docker-co
 - **`prometheus`** : interroge `localhost:9090`, `node-exporter:9100` et `cadvisor:8080` toutes les `15s` ([`prometheus.yml`](../stacks/monitoring/prometheus.yml)).
 - **`loki`** : moteur de logs TSDB v13 (`384 Mo` max, `GOMEMLIMIT=256MiB`, [`loki-config.yml`](../stacks/monitoring/loki-config.yml)), rétention locale 14 jours (`336h`), exposé uniquement en interne (`homelab-net` + `127.0.0.1:3100`).
 - **`alloy`** : collecteur **Grafana Alloy** (`384 Mo` max, `GOMEMLIMIT=256MiB`, [`config.alloy`](../stacks/monitoring/config.alloy)) ingérant vers Loki :
-  - les journaux des conteneurs Docker (`/var/run/docker.sock:ro`, labels `container`, `compose_project`) ;
+  - les journaux des conteneurs Docker (via `docker-socket-proxy` sur `tcp://docker-socket-proxy:2375`, labels `container`, `compose_project`) ;
   - les journaux hôtes (`/var/log/auth.log`, `/var/log/syslog`, `/var/log/fail2ban.log`) ;
   - les logs Nginx Proxy Manager (`/home/ethan/npm/data/logs/*_{access,error}.log`, extraction des labels `status`, `method`, `vhost`) ;
   - un récepteur Syslog OPNsense sur `10.0.0.74:1514` (UDP/TCP, limité dans UFW à la passerelle `10.0.0.1`).
@@ -84,7 +109,7 @@ La stack [`stacks/monitoring/docker-compose.yml`](../stacks/monitoring/docker-co
 
 La stack [`stacks/homepage/docker-compose.yml`](../stacks/homepage/docker-compose.yml) exécute **Homepage** sur `homelab-net` :
 - **Exposition HTTPS & SSO :** résolu via la réécriture AdGuard `*.homelab.lan` (`home.homelab.lan`), routé par Nginx Proxy Manager avec le certificat SAN (`npm-1`) et protégé par ForwardAuth **Authelia**.
-- **Widgets & supervision :** affiche les ressources système de `Serveur-Linux` (CPU, RAM, disque `/`, uptime), interroge `/var/run/docker.sock` en lecture seule (`:ro`) pour chaque conteneur, et intègre les widgets temps réel **Proxmox VE** (token lecture seule `PVEAuditor` via `.env`), **AdGuard Home** et **Prometheus**.
+- **Widgets & supervision :** affiche les ressources système de `Serveur-Linux` (CPU, RAM, disque `/`, uptime), interroge l'état de chaque conteneur via `docker-socket-proxy` (lecture seule, port `2375` interne), et intègre les widgets temps réel **Proxmox VE** (token lecture seule `PVEAuditor` via `.env`), **AdGuard Home** et **Prometheus**.
 
 ---
 
@@ -99,4 +124,12 @@ La stack [`stacks/homepage/docker-compose.yml`](../stacks/homepage/docker-compos
   - [`homelab-alerts.json`](../stacks/n8n/workflows/homelab-alerts.json) : contrôle toutes les 10 minutes les services sur `homelab-net` + PostgreSQL, et n'alerte Discord qu'en cas de changement d'état (anti-spam).
   - [`homelab-backup-alert.json`](../stacks/n8n/workflows/homelab-backup-alert.json) : webhook sécurisé (`X-API-Key`) utilisé par [`homelab-health-alert.sh`](../backups/homelab-health-alert.sh) lors des alertes `OnFailure` de backup, du contrôle quotidien `08:00` (fraîcheur backup < 26 h, certificat `wildcard.homelab.crt` > 30 j, disque < 85 %), des bans Fail2ban (`--fail2ban-ban`) et du scan de logs sécurité Loki toutes les 5 minutes via [`homelab-security-watch.timer`](../backups/systemd/homelab-security-watch.timer) (`ssh_auth_failures`, `npm_5xx`, `npm_4xx_burst`, `docker_fatal`, cooldown 30 min).
   - [`homelab-veille-ia-cyber.json`](../stacks/n8n/workflows/homelab-veille-ia-cyber.json) : veille hebdomadaire publiée chaque dimanche à `10:00` (`Europe/Paris`) sur Discord sous la forme d'un **unique message vocal natif (`flags: 8192`) de 2 à 3 minutes** (sans texte ni URL en dessous), couvrant **IA**, **Cybersécurité (CERT-FR / Krebs / etc.)** et **Ingénierie informatique / Tech (InfoQ, Ars Technica, etc.)**. Le script podcast est rédigé en français par `gemini-3.5-flash`, synthétisé en audio par `gemini-2.5-flash-preview-tts` (voix `Aoede`), puis converti en `OGG Opus` (`48 kHz` mono + forme d'onde) et téléversé vers Discord par le sidecar interne [`stacks/tts/`](../stacks/tts/docker-compose.yml) (`homelab-tts` sur `homelab-net`).
-  - [`homelab-carriere-radar.json`](../stacks/n8n/workflows/homelab-carriere-radar.json) & [`stacks/carriere/`](../stacks/carriere/docker-compose.yml) : à `09:00` et `18:00` (`Europe/Paris`), collecte les offres de stages et d'alternances (La Bonne Alternance, portails Thales/Sopra Steria/Nokia/Arkéa, Adzuna optionnel) sur les isochrones voiture IGN `≤ 20–30 min` de Loperhet/Brest, Lannion et Caen, score la pertinence par **Google Gemini**, notifie le salon Discord dédié avec liens directs, et expose le suivi + export `.xlsx` sur `https://carriere.homelab.lan` (base PostgreSQL `carriere`).
+  - [`homelab-carriere-radar.json`](../stacks/n8n/workflows/homelab-carriere-radar.json) & [`stacks/carriere/`](../stacks/carriere/docker-compose.yml) : à `09:00` et `18:00` (`Europe/Paris`), collecte les offres de stages et d'alternances (La Bonne Alternance, portails Thales/Sopra Steria/Nokia/Arkéa, Adzuna optionnel) sur les isochrones voiture IGN `≤ 20–30 min` de Loperhet/Brest, Lannion, Rennes et Caen, score la pertinence par **Google Gemini**, notifie `#stages-alternance` avec liens directs, et expose le suivi + export `.xlsx` sur `https://carriere.homelab.lan` (base PostgreSQL `carriere`). Chaque offre affiche un badge d'ancienneté (vert / orange / rouge) et passe automatiquement en `Expirée` après **40 jours** (stage) ou **60 jours** (alternance), sauf si elle est étoilée ou déjà suivie. **Radar Stages GPSE** (`stages-gpse.homelab.lan`, base `carriere_gpse`) applique la même règle.
+- **Routage Discord (4 salons) :**
+
+  | Salon | Contenu |
+  | :--- | :--- |
+  | `#securite` | Fail2ban, échecs SSH/sudo, rafales ou scans HTTP 4xx NPM |
+  | `#infra-backups` | Uptime des services, backups, contrôle quotidien (disque, TLS), OOM Docker, pics 5xx NPM, santé des APIs Carrière |
+  | `#veille-tech` | Briefing vocal hebdomadaire IA, Cyber et Tech |
+  | `#stages-alternance` | Nouvelles offres uniquement (radar + mail IMAP) |

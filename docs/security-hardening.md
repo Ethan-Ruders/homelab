@@ -15,6 +15,34 @@ Ce document résume le durcissement système mesuré sur **`Serveur-Linux` (VM 1
 
 *Avertissements résiduels connus (`2`) : `KRNL-5830` (redémarrage noyau ultérieur possible hors fenêtre) et `NETW-2705` (1 résolveur DNS configuré côté Netplan).*
 
+### Suivi du score
+
+| Date | Hardening Index | Warnings | Suggestions | Commentaire |
+| :--- | :---: | :---: | :---: | :--- |
+| Baseline | `64` | — | `49` | Avant tout durcissement |
+| 24/11/2026 | `74` | `2` | `36` | Durcissement OS / SSH / sysctl |
+| 01/12/2026 | `70` | `2` | `36` | Après l'audit complet et le reboot. Les 4 points perdus viennent de `PKGS-7392` (mises à jour de sécurité `git`/`jq` sorties le jour même), pas d'une régression |
+
+Lynis n'audite que l'OS de la VM : il ne voit pas les mesures Docker, Proxmox et sauvegardes décrites ci-dessous.
+
+---
+
+## 1 bis. Audit complet du 01/12/2026 (hors 2FA)
+
+| Périmètre | Mesures appliquées |
+| :--- | :--- |
+| **Proxmox (`192.168.1.200`)** | SSH par clé uniquement (`PasswordAuthentication no`, `MaxAuthTries 3`), `fail2ban` (`sshd`), `pve-firewall` activé (`policy_in: DROP`, `22`/`8006`/ICMP depuis `192.168.1.0/24`), `rpcbind` et `spiceproxy` désactivés, paquets à jour |
+| **Sauvegardes & PKI** | Archives quotidiennes chiffrées `age` (clé publique seule sur le serveur), clé privée de la Root CA retirée du serveur et conservée hors ligne |
+| **Reverse proxy NPM** | En-têtes globaux `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy` ([`http_top.conf`](../stacks/core/npm-custom/http_top.conf), [`server_proxy.conf`](../stacks/core/npm-custom/server_proxy.conf)) |
+| **Gitea** | `DISABLE_REGISTRATION = true`, `REQUIRE_SIGNIN_VIEW = true` |
+| **Docker** | `docker-socket-proxy` en lecture seule, réseaux internes `db-net` et `socket-proxy-net`, `cadvisor` non privilégié, `cap_drop: [ALL]`, `no-new-privileges`, limites mémoire et PIDs sur toutes les stacks |
+| **Applications Carrière** | Validation des URL (`http`/`https` uniquement) côté API et `safeUrl()` côté front contre les XSS `javascript:` |
+| **Pare-feu `Serveur-Linux`** | UFW limité à `10.0.0.0/24` et `10.10.10.0/24`, plus `53`/`80`/`443`/`222` depuis `192.168.1.0/24` (SSH non exposé à la box). Chaîne `DOCKER-USER` persistante |
+| **`devbox` (CT 102)** | `nftables` bloque toute nouvelle connexion vers `10.0.0.0/24` et `192.168.1.0/24` (Internet uniquement), SSH `MaxAuthTries 3`, `AllowTcpForwarding no` |
+| **Comptes** | `ethan` retiré du groupe `lxd`, suppression du `sudo` sans mot de passe |
+
+**Reste à faire :** 2FA (Authelia `two_factor`, Proxmox TOTP), volontairement reportée.
+
 ---
 
 ## 2. Contrôles de durcissement appliqués (`system/hardening/`)

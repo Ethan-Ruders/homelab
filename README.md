@@ -2,9 +2,19 @@
 
 [![DevSecOps CI](https://github.com/Ethan-Ruders/homelab/actions/workflows/devsecops.yml/badge.svg)](https://github.com/Ethan-Ruders/homelab/actions/workflows/devsecops.yml)
 
-Dépôt Infrastructure-as-Code et documentation du homelab personnel hébergé sous **Proxmox VE**, combinant pare-feu/VPN (**OPNsense + WireGuard**), services Docker auto-hébergés sur **`Serveur-Linux` (VM 101)** et le pipeline d'analyse d'entraînement de l'application iOS **PowerTrack** (`n8n` → `PostgreSQL 15` → `Grafana` / `MCP`).
+Dépôt Infrastructure-as-Code et documentation du homelab personnel hébergé sous **Proxmox VE**, combinant pare-feu/VPN (**OPNsense + WireGuard**), services Docker auto-hébergés sur **`Serveur-Linux` (VM 101)**, un conteneur de développement isolé (**`devbox`, CT 102**) et le pipeline d'analyse d'entraînement de l'application iOS **PowerTrack** (`n8n` → `PostgreSQL 15` → `Grafana` / `MCP`).
 
 > **Note de sécurité :** Ce dépôt ne contient aucun secret, mot de passe, clé API, certificat privé, ni export de base de données. Les fichiers sensibles (`.env`, `*.key`, `*.crt`, `*.sqlite`, `*.dump`, `*.tar.gz`) sont bloqués par `.gitignore`.
+
+## Matériel en bref
+
+| Élément | Valeur |
+| :--- | :--- |
+| Hôte | Dell Precision T1700, Xeon E3-1241 v3 (4c/8t), **32 Go** DDR3 |
+| Stockage | HDD système 1 To (VMs) + **HDD 4 To** `hdd-4to` (sauvegardes `vzdump`, ISO, futurs volumes de données) |
+| VMs | `100 OPNsense-FW` 4 Go · `101 Serveur-Linux` 12 Go / 100 Go · `102 devbox` 4 Go / 60 Go |
+
+Détails dans [docs/architecture.md](docs/architecture.md).
 
 ---
 
@@ -21,7 +31,7 @@ flowchart LR
     NPM -->|"homelab-net + OIDC"| Grafana["Grafana (:3000)"]
     NPM -->|"homelab-net"| Gitea["Gitea (:3000, SSH :222)"]
     N8N -->|"SQL + Upsert seance_id"| PG["postgres-force (PostgreSQL 15)"]
-    N8N -->|"Alertes & Veille"| Discord["Discord (#général)"]
+    N8N -->|"Alertes & Veille"| Discord["Discord (#securite, #infra-backups, #veille-tech, #stages-alternance)"]
     Prom["Prometheus (:9090 localhost)"] --> NodeExp["node-exporter (:9100)"]
     Prom --> cAdvisor["cAdvisor (:8080)"]
     Alloy["Grafana Alloy (Docker, auth/syslog, NPM, OPNsense :1514)"] --> Loki["Loki (:3100 localhost)"]
@@ -43,7 +53,7 @@ flowchart LR
 | Radar Carrière | `homelab-carriere` | `carriere.homelab.lan` *(redirection depuis `carriere.homelab`)* | Suivi candidatures (offres, entreprises ≤ 30 min IGN) & export Excel (`.xlsx`, protégé par Authelia) | Actif |
 | Radar Stages GPSE | `homelab-carriere-gpse` | `stages-gpse.homelab.lan` | Stages & spontanées Génie Physique & Systèmes Embarqués (≤ 45 min Plouédern, accès Authelia `gpse` / `admins`) | Actif |
 | Synthèse vocale | `homelab-tts` | *(réseau interne `homelab-net`)* | Sidecar Python/FFmpeg de conversion PCM → OGG Opus & upload vocal Discord pour `n8n` (contient aussi Piper local optionnel) | Actif |
-| Base de données | `postgres-force` | *(réseau interne `homelab-net`)* | PostgreSQL 15 (`powertrack`, `carriere`, `carriere_gpse`, `db_entrainement`), non exposé hors Docker | Actif |
+| Base de données | `postgres-force` | *(réseau interne `db-net`)* | PostgreSQL 15 (`powertrack`, `carriere`, `carriere_gpse`, `db_entrainement`), joignable uniquement par `n8n` et les deux radars | Actif |
 | Visualisation | `grafana` | `grafana.homelab.lan` *(redirection depuis `grafana.homelab`)* | Dashboards système (`Node Exporter`), conteneurs (`cAdvisor`), logs/sécurité (`Loki`) + SSO OIDC Authelia | Actif |
 | Centralisation logs | `loki` / `alloy` | *(réseau interne `homelab-net`)* | Collecte et indexation des logs (Docker, SSH/auth, Fail2ban, NPM, Syslog OPNsense `:1514`), rétention 14 j | Actif |
 | Métriques | `prometheus` / `node-exporter` / `cadvisor` | `prometheus.homelab.lan` *(redirection depuis `prometheus.homelab`)* | Collecte métriques hôte et conteneurs Docker (protégé par Authelia) | Actif |
@@ -75,10 +85,10 @@ flowchart LR
 | [`stacks/homepage/`](stacks/homepage/docker-compose.yml) | `/home/ethan/homepage-docker/` | Page d'accueil Homepage, `.env.example` et fichiers YAML |
 | [`stacks/anisette/docker-compose.yml`](stacks/anisette/docker-compose.yml) | `/home/ethan/anisette-docker/docker-compose.yml` | Conteneur `anisette-v3-server` (optionnel) |
 | [`pki/`](pki/ca.cnf) | `/home/ethan/homelab-ca/` | Modèles OpenSSL Root CA (`ca.cnf`) et certificat SAN (`leaf.cnf`) |
-| [`backups/homelab-backup.sh`](backups/homelab-backup.sh) | `/usr/local/sbin/homelab-backup.sh` | Script de sauvegarde logique quotidienne (VM 101) |
+| [`backups/homelab-backup.sh`](backups/homelab-backup.sh) | `/usr/local/sbin/homelab-backup.sh` | Script de sauvegarde logique quotidienne (VM 101), archive chiffrée `age` |
 | [`backups/homelab-health-alert.sh`](backups/homelab-health-alert.sh) | `/usr/local/sbin/homelab-health-alert.sh` | Contrôle quotidien (backup, TLS, disque), alertes `OnFailure`, bannissements Fail2ban & scan LogQL Loki |
 | [`backups/systemd/`](backups/systemd/homelab-backup.timer) | `/etc/systemd/system/` | Services & timers (`03:30` backup, `08:00` santé, toutes les `5 min` veille sécurité Loki) |
-| [`backups/proxmox/jobs.cfg`](backups/proxmox/jobs.cfg) | `/etc/pve/jobs.cfg` *(hôte Proxmox)* | Tâche hebdomadaire `vzdump` des VM 100 et 101 |
+| [`backups/proxmox/jobs.cfg`](backups/proxmox/jobs.cfg) | `/etc/pve/jobs.cfg` *(hôte Proxmox)* | Tâche hebdomadaire `vzdump` de 100, 101 et 102 vers le HDD 4 To `hdd-4to` (4 dernières conservées) |
 | [`system/51homelab-unattended`](system/51homelab-unattended) | `/etc/apt/apt.conf.d/51homelab-unattended` | Mises à jour de sécurité APT automatiques (sans reboot auto) |
 | [`system/docker-daemon.json`](system/docker-daemon.json) | `/etc/docker/daemon.json` | Rotation automatique des logs Docker (`json-file`, `10m` × `3`) |
 | [`system/fail2ban/`](system/fail2ban/homelab-ssh.local) | `/etc/fail2ban/` | Protection SSH `sshd` (`nftables`, ban 1 h après 5 échecs) & action alerte Discord |
