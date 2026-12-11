@@ -34,6 +34,13 @@ authentication_backend:
 access_control:
   default_policy: 'deny'
   rules:
+    - domain:
+        - 'arcane.homelab.lan'
+        - 'dash.homelab.lan'
+        - 'home.homelab.lan'
+      subject:
+        - 'group:admins'
+      policy: 'two_factor'
     - domain: 'stages-gpse.homelab.lan'
       subject:
         - 'group:admins'

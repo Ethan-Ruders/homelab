@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111318">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Homelab">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/app.css">
+<title>Homelab</title>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">H</div>
+      <div><h1>Homelab</h1><div class="sub" id="today">…</div></div>
+    </div>
+    <nav class="tabs" aria-label="Vues">
+      <a href="#/" data-v="home">Accueil</a><a href="#/machines" data-v="machines">Machines</a><a href="#/securite" data-v="securite">Sécurité</a><a href="#/journal" data-v="journal">Journal</a>
+    </nav>
+    <label class="search"><span aria-hidden="true">⌕</span>
+      <input id="q" type="search" placeholder="Rechercher un service…" autocomplete="off" aria-label="Rechercher un service">
+      <kbd>⌘K</kbd></label>
+  </header>
+
+  <section class="banner" id="banner" aria-live="polite">
+    <div class="dot"></div>
+    <div><b id="banner-title">Chargement…</b><br><span id="banner-sub"></span></div>
+    <div class="right" id="fresh"></div>
+  </section>
+
+  <main id="view-home" class="view">
+    <section class="kpis">
+      <div class="kpi k1"><div class="l">Services</div><div class="v" id="k-svc">–</div><div class="d" id="k-svc-d"></div></div>
+      <div class="kpi k2"><div class="l">Processeur</div><div class="v" id="k-cpu">–</div><div class="d" id="k-cpu-d"></div><div class="bar"><i id="k-cpu-b"></i></div></div>
+      <div class="kpi k3"><div class="l">Mémoire</div><div class="v" id="k-mem">–</div><div class="d" id="k-mem-d"></div><div class="bar"><i id="k-mem-b"></i></div></div>
+      <div class="kpi k4"><div class="l">Disque 4 To</div><div class="v" id="k-data">–</div><div class="d" id="k-data-d"></div><div class="bar"><i id="k-data-b"></i></div></div>
+    </section>
+    <div class="cols">
+      <div class="main">
+        <section class="card summary" id="summary-card"><h2>Résumé de la nuit</h2><ul id="summary"></ul></section>
+        <section class="card" aria-label="Services"><div id="groups"></div><p class="empty" id="noresult" hidden>Aucun service ne correspond.</p></section>
+      </div>
+      <aside class="side">
+        <section class="card"><h2>Sauvegardes</h2><div id="backups"></div>
+          <button class="btn" data-act="backup-now" data-target="age" data-label="Lancer une sauvegarde chiffrée maintenant ?">Sauvegarder maintenant</button></section>
+        <section class="card"><h2>Disques</h2><div id="disks"></div><div class="foot" id="uptime"></div></section>
+        <section class="card"><h2>Mises à jour</h2><div id="updates"></div></section>
+        <section class="card"><h2>Dernières 24 h</h2><ul class="events" id="events"></ul></section>
+      </aside>
+    </div>
+  </main>
+
+  <main id="view-service" class="view" hidden></main>
+  <main id="view-machines" class="view" hidden></main>
+  <main id="view-securite" class="view" hidden></main>
+  <main id="view-journal" class="view" hidden></main>
+
+  <dialog id="confirm"><form method="dialog">
+    <p id="confirm-text"></p>
+    <div class="dlg-btns"><button value="no" class="btn ghost">Annuler</button><button value="yes" class="btn danger" id="confirm-yes">Confirmer</button></div>
+  </form></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <p class="note" id="sources"></p>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

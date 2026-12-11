@@ -1,0 +1,6 @@
+[Unit]
+Description=Traite les demandes du tableau de bord homelab (liste blanche)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homelab-dashboard-request.sh

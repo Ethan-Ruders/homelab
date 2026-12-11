@@ -1,0 +1,9 @@
+- GitHub:
+    - Homelab:
+        - icon: si-github
+          href: https://github.com/Ethan-Ruders/homelab
+          description: Infra-as-Code du serveur
+    - PowerTrack:
+        - icon: si-github
+          href: https://github.com/Ethan-Ruders/PowerTrack
+          description: App iOS powerlifting

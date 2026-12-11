@@ -1,0 +1,10 @@
+[Unit]
+Description=Rafraîchit l'état du tableau de bord toutes les 2 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=2min
+Unit=homelab-dashboard-status.service
+
+[Install]
+WantedBy=timers.target

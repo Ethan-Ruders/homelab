@@ -1,0 +1,162 @@
+# Page d'accueil https://home.homelab.lan (gethomepage).
+# Les secrets viennent de .env (HOMEPAGE_VAR_*), jamais en clair ici.
+
+- Mes apps:
+    - Nextcloud:
+        icon: nextcloud.svg
+        href: https://cloud.homelab.lan
+        description: Fichiers, agenda & contacts
+        server: my-docker
+        container: nextcloud
+    - Immich:
+        icon: immich.svg
+        href: https://photos.homelab.lan
+        description: Photos & vidéos, sauvegarde du téléphone
+        server: my-docker
+        container: immich-server
+    - Vaultwarden:
+        icon: vaultwarden.svg
+        href: https://vault.homelab.lan
+        description: Gestionnaire de mots de passe (Bitwarden)
+        server: my-docker
+        container: vaultwarden
+    - PowerTrack:
+        icon: mdi-dumbbell
+        href: https://powertrack.homelab.lan
+        description: Suivi d'entraînement powerlifting (web)
+        server: my-docker
+        container: homelab-powertrack
+    - Career Radar:
+        icon: mdi-briefcase-search-outline
+        href: https://carriere.homelab.lan
+        description: Stages & alternances Cyber, IA, SysRes
+        server: my-docker
+        container: homelab-carriere
+    - Radar Stages GPSE:
+        icon: mdi-chip
+        href: https://stages-gpse.homelab.lan
+        description: Stages Génie Physique & Embarqué
+        server: my-docker
+        container: homelab-carriere-gpse
+
+- Réseau & sécurité:
+    - Proxmox VE:
+        icon: proxmox.svg
+        href: https://proxmox.homelab
+        description: Hyperviseur, VMs & sauvegardes vzdump
+        widget:
+          type: proxmox
+          url: "{{HOMEPAGE_VAR_PROXMOX_URL}}"
+          username: "{{HOMEPAGE_VAR_PROXMOX_TOKEN_ID}}"
+          password: "{{HOMEPAGE_VAR_PROXMOX_TOKEN_SECRET}}"
+          node: pve
+    - OPNsense:
+        icon: opnsense.svg
+        href: https://opnsense.homelab
+        description: Pare-feu, DNS & VPN WireGuard
+    - AdGuard Home:
+        icon: adguard-home.svg
+        href: https://adguard.homelab
+        description: Filtrage DNS
+        server: my-docker
+        container: adguard-home
+        widget:
+          type: adguard
+          url: http://adguard-home:80
+          username: "{{HOMEPAGE_VAR_ADGUARD_USER}}"
+          password: "{{HOMEPAGE_VAR_ADGUARD_PASSWORD}}"
+    - Nginx Proxy Manager:
+        icon: nginx-proxy-manager.svg
+        href: https://npm.homelab
+        description: Reverse proxy HTTPS & certificats
+        server: my-docker
+        container: nginx-proxy-manager
+    - Authelia:
+        icon: authelia.svg
+        href: https://auth.homelab.lan
+        description: Authentification unique (SSO)
+        server: my-docker
+        container: authelia
+
+- Supervision:
+    - Arcane:
+        icon: mdi-docker
+        href: https://arcane.homelab.lan
+        description: Démarrer, arrêter, mettre à jour les services & logs
+        server: my-docker
+        container: arcane
+    - Uptime Kuma:
+        icon: uptime-kuma.svg
+        href: https://status.homelab.lan
+        description: Disponibilité des services & alertes
+        server: my-docker
+        container: uptime-kuma
+    - Grafana:
+        icon: grafana.svg
+        href: https://grafana.homelab.lan
+        description: Tableaux de bord & métriques
+        server: my-docker
+        container: grafana
+    - Logs & sécurité:
+        icon: loki.svg
+        href: https://grafana.homelab.lan/d/homelab-logs-security
+        description: SSH, Fail2ban, NPM & OPNsense (Loki)
+        server: my-docker
+        container: loki
+    - Prometheus:
+        icon: prometheus.svg
+        href: https://prometheus.homelab.lan
+        description: Collecte des métriques
+        server: my-docker
+        container: prometheus
+        widget:
+          type: prometheus
+          url: http://prometheus:9090
+
+- Dev & automatisation:
+    - Gitea:
+        icon: gitea.svg
+        href: https://gitea.homelab
+        description: Forge Git auto-hébergée
+        server: my-docker
+        container: gitea
+    - n8n:
+        icon: n8n.svg
+        href: https://n8n.homelab
+        description: Automatisations, radars & alertes Discord
+        server: my-docker
+        container: n8n
+    - Metabase:
+        icon: metabase.svg
+        href: https://metabase.homelab
+        description: Exploration SQL (démarré à la demande)
+        server: my-docker
+        container: metabase
+    - Anisette:
+        icon: apple.svg
+        href: https://anisette.homelab
+        description: Serveur SideStore (à la demande)
+        server: my-docker
+        container: anisette
+
+- En coulisses:
+    - PostgreSQL:
+        icon: postgres.svg
+        description: postgres-force (réseau interne)
+        server: my-docker
+        container: postgres-force
+    - Grafana Alloy:
+        icon: grafana.svg
+        description: Collecteur de logs
+        server: my-docker
+        container: alloy
+    - cAdvisor:
+        icon: cadvisor.svg
+        description: Métriques des conteneurs
+        server: my-docker
+        container: cadvisor
+    - Node Exporter:
+        icon: prometheus.svg
+        description: CPU, RAM & disques
+        server: my-docker
+        container: node-exporter

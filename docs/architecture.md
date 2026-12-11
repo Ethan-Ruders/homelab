@@ -105,11 +105,14 @@ La stack [`stacks/monitoring/docker-compose.yml`](../stacks/monitoring/docker-co
 
 ---
 
-## 5. Portail d'accueil (`https://home.homelab.lan`)
+## 5. Tableau de bord (`https://home.homelab.lan`)
 
-La stack [`stacks/homepage/docker-compose.yml`](../stacks/homepage/docker-compose.yml) exécute **Homepage** sur `homelab-net` :
-- **Exposition HTTPS & SSO :** résolu via la réécriture AdGuard `*.homelab.lan` (`home.homelab.lan`), routé par Nginx Proxy Manager avec le certificat SAN (`npm-1`) et protégé par ForwardAuth **Authelia**.
-- **Widgets & supervision :** affiche les ressources système de `Serveur-Linux` (CPU, RAM, disque `/`, uptime), interroge l'état de chaque conteneur via `docker-socket-proxy` (lecture seule, port `2375` interne), et intègre les widgets temps réel **Proxmox VE** (token lecture seule `PVEAuditor` via `.env`), **AdGuard Home** et **Prometheus**.
+Depuis le 12/12/2026, la stack [`stacks/dashboard`](../stacks/dashboard/) remplace Homepage (retirée, dossier serveur `~/homepage-docker.retired-20261212`) et [`stacks/arcane`](../stacks/arcane/) remplace Dockge.
+- **Accès :** `home.homelab.lan` (proxy host NPM 14 → `homelab-dashboard:8080`) et l'alias `dash.homelab.lan`, derrière Authelia en **deux facteurs** (groupe `admins`), comme `arcane.homelab.lan`.
+- **Lecture (FastAPI, cache rafraîchi toutes les 20 s) :** Docker via `docker-socket-proxy` (lecture seule), Prometheus, Loki (SSH, Fail2ban, Authelia), API Proxmox (utilisateur `dashboard@pve` : `PVEAuditor` sur `/` + rôle `HomelabSnapshot` = `VM.Audit, VM.Snapshot` sur `/vms`), API Arcane (clé statique), Career Radar, et l'état des tâches système écrit toutes les 2 min par [`homelab-dashboard-status.timer`](../stacks/dashboard/host/) dans `/var/lib/homelab-dashboard/status`.
+- **Actions (toujours confirmées, journalisées dans SQLite `data/dashboard.db`) :** démarrer / redémarrer / arrêter / mettre à jour un conteneur via Arcane, snapshot Proxmox, sauvegarde chiffrée immédiate (fichier déposé dans `/var/lib/homelab-dashboard/requests`, traité par une liste blanche côté root). Jamais d'action sur Authelia, NPM, AdGuard, Arcane, docker-socket-proxy ni le tableau de bord ; aucune suppression, aucun arrêt de VM.
+- **Résumé de la nuit :** calculé par le tableau de bord, envoyé sur Discord à 07:45 (heure de Paris) par `homelab-dashboard-summary.timer` via le webhook n8n des alertes.
+- **Secrets :** `.env` du serveur uniquement (`PROXMOX_TOKEN_*`, `ARCANE_API_KEY`), jamais commités.
 
 ---
 

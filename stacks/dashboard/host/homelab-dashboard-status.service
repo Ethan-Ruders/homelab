@@ -1,0 +1,7 @@
+[Unit]
+Description=État des tâches système pour le tableau de bord homelab
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homelab-dashboard-status.sh
+Nice=10

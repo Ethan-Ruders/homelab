@@ -1,0 +1,41 @@
+# Services affichés sur le tableau de bord.
+# container : nom du conteneur Docker suivi ; on_demand : arrêté volontairement la plupart du temps.
+# icon : 2 lettres ; color : 1 à 8 (palette du thème).
+groups:
+  - name: Mes apps
+    services:
+      - {name: Nextcloud, url: https://cloud.homelab.lan, container: nextcloud, icon: Nc, color: 1, desc: "Fichiers, agenda & contacts"}
+      - {name: Immich, url: https://photos.homelab.lan, container: immich-server, icon: Im, color: 2, desc: "Photos & vidéos"}
+      - {name: Vaultwarden, url: https://vault.homelab.lan, container: vaultwarden, icon: Vw, color: 3, desc: "Mots de passe"}
+      - {name: PowerTrack, url: https://powertrack.homelab.lan, container: homelab-powertrack, icon: Pt, color: 4, desc: "Suivi powerlifting"}
+      - {name: Career Radar, url: https://carriere.homelab.lan, container: homelab-carriere, icon: Cr, color: 5, desc: "Stages & alternances", widget: carriere}
+      - {name: Radar GPSE, url: https://stages-gpse.homelab.lan, container: homelab-carriere-gpse, icon: Gp, color: 6, desc: "Stages embarqué"}
+  - name: Pilotage & supervision
+    services:
+      - {name: Arcane, url: https://arcane.homelab.lan, container: arcane, icon: Ar, color: 5, desc: "Gestion des conteneurs"}
+      - {name: Uptime Kuma, url: https://status.homelab.lan, container: uptime-kuma, icon: Uk, color: 3, desc: "Disponibilité & alertes"}
+      - {name: Grafana, url: https://grafana.homelab.lan, container: grafana, icon: Gf, color: 4, desc: "Tableaux de bord"}
+      - {name: Logs & sécurité, url: https://grafana.homelab.lan/d/homelab-logs-security, container: loki, icon: Lk, color: 7, desc: "SSH, Fail2ban, NPM"}
+      - {name: Prometheus, url: https://prometheus.homelab.lan, container: prometheus, icon: Pr, color: 4, desc: "Métriques"}
+  - name: Réseau & sécurité
+    services:
+      - {name: Proxmox VE, url: https://proxmox.homelab, icon: Px, color: 4, desc: "Hyperviseur & VMs"}
+      - {name: OPNsense, url: https://opnsense.homelab, icon: Op, color: 7, desc: "Pare-feu, DNS & VPN"}
+      - {name: AdGuard Home, url: https://adguard.homelab, container: adguard-home, icon: Ag, color: 3, desc: "Filtrage DNS"}
+      - {name: Nginx Proxy Manager, url: https://npm.homelab, container: nginx-proxy-manager, icon: Np, color: 8, desc: "Reverse proxy HTTPS"}
+      - {name: Authelia, url: https://auth.homelab.lan, container: authelia, icon: Au, color: 1, desc: "Authentification 2FA"}
+  - name: Dev & automatisation
+    services:
+      - {name: Gitea, url: https://gitea.homelab, container: gitea, icon: Gt, color: 3, desc: "Forge Git"}
+      - {name: n8n, url: https://n8n.homelab, container: n8n, icon: n8, color: 2, desc: "Automatisations & alertes"}
+      - {name: Metabase, url: https://metabase.homelab, container: metabase, icon: Mb, color: 6, desc: "Exploration SQL", on_demand: true}
+      - {name: Anisette, url: https://anisette.homelab, container: anisette, icon: An, color: 8, desc: "Serveur SideStore", on_demand: true}
+
+# Disques affichés (points de montage vus par node-exporter).
+disks:
+  - {mount: /, label: Système}
+  - {mount: /srv/nextcloud, label: Nextcloud}
+  - {mount: /srv/immich, label: Immich}
+  - {mount: /srv/nextcloud-copy, label: Copie Nextcloud}
+
+# Fiches de dépannage : ajoutées sous « help » d'un service, affichées dans sa vue détaillée.

@@ -1,0 +1,39 @@
+title: Homelab
+description: Tableau de bord du homelab d'Ethan
+theme: dark
+color: slate
+language: fr
+headerStyle: clean
+statusStyle: dot
+iconStyle: theme
+useEqualHeights: true
+showStats: false
+hideVersion: true
+disableCollapse: false
+quicklaunch:
+  searchDescriptions: true
+  hideInternetSearch: false
+  provider: duckduckgo
+
+layout:
+  Mes apps:
+    icon: mdi-star-four-points-outline
+    style: row
+    columns: 3
+  Réseau & sécurité:
+    icon: mdi-shield-lock-outline
+    style: row
+    columns: 3
+  Supervision:
+    icon: mdi-chart-timeline-variant
+    style: row
+    columns: 3
+  Dev & automatisation:
+    icon: mdi-code-braces
+    style: row
+    columns: 3
+  En coulisses:
+    icon: mdi-cog-outline
+    style: row
+    columns: 4
+    initiallyCollapsed: true

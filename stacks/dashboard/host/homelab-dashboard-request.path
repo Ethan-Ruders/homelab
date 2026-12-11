@@ -1,0 +1,9 @@
+[Unit]
+Description=Demandes du tableau de bord homelab
+
+[Path]
+DirectoryNotEmpty=/var/lib/homelab-dashboard/requests
+Unit=homelab-dashboard-request.service
+
+[Install]
+WantedBy=paths.target

@@ -1,0 +1,28 @@
+- greeting:
+    text_size: 2xl
+    text: Homelab
+- datetime:
+    text_size: md
+    format:
+      dateStyle: full
+      timeStyle: short
+      hourCycle: h23
+- openmeteo:
+    label: Plouédern
+    latitude: 48.483
+    longitude: -4.250
+    timezone: Europe/Paris
+    units: metric
+    cache: 15
+- resources:
+    label: Serveur-Linux
+    cpu: true
+    memory: true
+    disk: /
+    uptime: true
+    expanded: true
+- search:
+    provider: duckduckgo
+    target: _blank
+    focus: false
+    showSearchSuggestions: true

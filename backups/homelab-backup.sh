@@ -154,6 +154,23 @@ if [ -d "/home/ethan/homepage-docker/config" ]; then
     cp -a "/home/ethan/homepage-docker/config" "$STAGE/homepage/config"
 fi
 
+# Tableau de bord maison et Arcane (remplacent Homepage et Dockge depuis le 12/12/2026)
+for app_dir in dashboard-docker arcane-docker; do
+    if [ -d "/home/ethan/$app_dir" ]; then
+        mkdir -p "$STAGE/$app_dir"
+        for f in docker-compose.yml .env; do
+            [ -f "/home/ethan/$app_dir/$f" ] && cp -a "/home/ethan/$app_dir/$f" "$STAGE/$app_dir/$f"
+        done
+    fi
+done
+[ -d /home/ethan/dashboard-docker/config ] && cp -a /home/ethan/dashboard-docker/config "$STAGE/dashboard-docker/config"
+if [ -f /home/ethan/dashboard-docker/data/dashboard.db ]; then
+    backup_sqlite /home/ethan/dashboard-docker/data/dashboard.db "$STAGE/dashboard-docker/dashboard.db"
+fi
+if [ -f /home/ethan/arcane-docker/data/arcane.db ]; then
+    backup_sqlite /home/ethan/arcane-docker/data/arcane.db "$STAGE/arcane-docker/arcane.db"
+fi
+
 for tts_file in Dockerfile docker-compose.yml server.py; do
     if [ -f "/home/ethan/tts-docker/$tts_file" ]; then
         cp -a "/home/ethan/tts-docker/$tts_file" "$STAGE/tts/$tts_file"

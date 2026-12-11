@@ -1,0 +1,6 @@
+[Unit]
+Description=Résumé de la nuit du homelab sur Discord
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homelab-dashboard-summary.sh

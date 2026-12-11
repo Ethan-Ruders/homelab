@@ -1,0 +1,158 @@
+/* Homelab : thème sombre « verre » pour gethomepage */
+
+:root {
+  --hl-bg: #07090f;
+  --hl-card: rgba(22, 25, 36, 0.82);
+  --hl-card-hover: rgba(32, 36, 52, 0.9);
+  --hl-border: rgba(255, 255, 255, 0.08);
+  --hl-border-hover: rgba(129, 140, 248, 0.55);
+  --hl-text: #e6e8ef;
+  --hl-muted: #8b93a7;
+  --hl-accent: #818cf8;
+  --hl-accent-2: #2dd4bf;
+  --hl-radius: 16px;
+}
+
+html, body {
+  font-family: "Inter", "SF Pro Text", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Fond : halos doux + trame de points (le défilement se fait dans #inner_wrapper) */
+html, body {
+  background:
+    radial-gradient(60rem 40rem at 8% -8%, rgba(99, 102, 241, 0.30), transparent 60%),
+    radial-gradient(50rem 35rem at 96% 6%, rgba(45, 212, 191, 0.18), transparent 60%),
+    radial-gradient(45rem 32rem at 50% 115%, rgba(168, 85, 247, 0.18), transparent 60%),
+    radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px) 0 0 / 22px 22px,
+    var(--hl-bg) !important;
+  min-height: 100%;
+}
+
+#__next, #page_wrapper, #inner_wrapper {
+  background: transparent !important;
+}
+
+/* ---------- Bandeau du haut ---------- */
+#information-widgets {
+  padding: 1rem 1.25rem !important;
+  border: 1px solid var(--hl-border) !important;
+  border-radius: calc(var(--hl-radius) + 4px) !important;
+  background: rgba(18, 21, 31, 0.75) !important;
+}
+
+.information-widget-greeting span {
+  font-weight: 700 !important;
+  letter-spacing: -0.02em;
+  background: linear-gradient(90deg, #c7d2fe, var(--hl-accent) 45%, var(--hl-accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+}
+
+.information-widget-datetime span { color: var(--hl-muted) !important; text-transform: capitalize; }
+
+.information-widget-resource { border-radius: 10px; }
+
+#information-widgets input[type="text"],
+.information-widget-search input {
+  border-radius: 12px !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid var(--hl-border) !important;
+}
+
+/* ---------- Groupes ---------- */
+.services-group {
+  margin-top: 1.25rem !important;
+}
+
+.service-group-name {
+  font-size: 0.72rem !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  color: var(--hl-muted) !important;
+}
+
+.service-group-icon { color: var(--hl-accent) !important; opacity: 0.9; }
+
+/* ---------- Cartes ---------- */
+.service-card {
+  border-radius: var(--hl-radius) !important;
+  border: 1px solid var(--hl-border) !important;
+  background: var(--hl-card) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.6) !important;
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease !important;
+  overflow: hidden;
+}
+
+.service-card:hover {
+  transform: translateY(-2px);
+  background: var(--hl-card-hover) !important;
+  border-color: var(--hl-border-hover) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 18px 40px -18px rgba(99, 102, 241, 0.55) !important;
+}
+
+.service-icon {
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--hl-border);
+}
+
+.service-name {
+  color: var(--hl-text) !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+}
+
+.service-description {
+  color: var(--hl-muted) !important;
+}
+
+.service-block {
+  border-radius: 10px !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+
+.service-block-value { color: var(--hl-text) !important; font-weight: 600; }
+.service-block-label { color: var(--hl-muted) !important; text-transform: none !important; }
+
+/* ---------- Favoris ---------- */
+.bookmark-group-name {
+  font-size: 0.72rem !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  color: var(--hl-muted) !important;
+}
+
+.bookmark-list a, .bookmark-text {
+  border-radius: 12px !important;
+}
+
+.bookmark-list > li > a > div {
+  border-radius: 12px !important;
+  border: 1px solid var(--hl-border);
+  background: var(--hl-card) !important;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.bookmark-list > li > a:hover > div {
+  border-color: var(--hl-border-hover);
+  background: var(--hl-card-hover) !important;
+}
+
+/* Pied de page plus discret */
+#footer { opacity: 0.4; }
+
+@media (prefers-reduced-motion: reduce) {
+  .service-card, .service-card:hover { transition: none !important; transform: none !important; }
+}
+
+/* Défilement fluide (Safari) : pas d'effet de flou ni de fond fixe sur les éléments qui défilent */
+.service-card, #information-widgets, .bookmark-list > li > a > div {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+#inner_wrapper { -webkit-overflow-scrolling: touch; overscroll-behavior: none; }

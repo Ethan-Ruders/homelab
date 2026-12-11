@@ -1,0 +1,44 @@
+# Arcane : gestion des stacks Docker depuis le navigateur (https://arcane.homelab.lan).
+# Remplace Dockge (11/12/2026). Accès : réseau local / VPN uniquement, derrière Authelia
+# en deux facteurs (règle two_factor dédiée), puis compte Arcane.
+# Les projets sont les dossiers ~/<nom>/ contenant un docker-compose.yml, montés au même chemin.
+# Le stack « core » (NPM, AdGuard) est dans ~/docker-compose.yml, à la racine : il n'est pas un projet.
+# Secret : ARCANE_ENCRYPTION_KEY dans .env (généré sur le serveur, jamais commité).
+services:
+  arcane:
+    image: ghcr.io/getarcaneapp/manager:latest
+    container_name: arcane
+    restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+    cgroup: host
+    env_file:
+      - .env
+    environment:
+      - ARCANE_APP_URL=https://arcane.homelab.lan
+      - ARCANE_PROJECTS_DIRECTORY=/home/ethan
+      - ARCANE_PROJECT_SCAN_MAX_DEPTH=1
+      - ARCANE_TRUSTED_PROXIES=172.22.0.16/32
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/Paris
+    group_add:
+      - "983" # groupe docker de l'hôte, pour le socket
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/app/data
+      - /home/ethan:/home/ethan
+    healthcheck:
+      test: ["CMD", "./arcane", "health", "--timeout", "2s"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - homelab-net
+
+networks:
+  homelab-net:
+    external: true

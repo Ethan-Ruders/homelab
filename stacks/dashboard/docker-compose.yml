@@ -1,0 +1,48 @@
+# Tableau de bord maison du homelab (cahier des charges : Claude Docs « Cahier des charges : tableau de bord homelab »).
+# Lecture : Docker via docker-socket-proxy (lecture seule), Prometheus, Loki, Proxmox (jeton lecture + snapshots),
+# Arcane (clé API), état des tâches système écrit par homelab-dashboard-status.timer (dossier host/).
+# Actions : uniquement via Arcane (redémarrer, démarrer, arrêter, mettre à jour), l'API Proxmox (snapshot)
+# et un dossier de demandes traité côté serveur par une liste blanche (sauvegarde maintenant).
+# Accès : https://home.homelab.lan derrière Authelia en deux facteurs. Secrets : .env sur le serveur, jamais commité.
+services:
+  dashboard:
+    build: .
+    image: homelab-dashboard:local
+    container_name: homelab-dashboard
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    mem_limit: 192m
+    pids_limit: 64
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    env_file: .env
+    environment:
+      - TZ=Europe/Paris
+      - DOCKER_URL=http://docker-socket-proxy:2375
+      - PROMETHEUS_URL=http://prometheus:9090
+      - LOKI_URL=http://loki:3100
+      - ARCANE_URL=http://arcane:3552
+      - PROXMOX_URL=https://192.168.1.200:8006
+      - CARRIERE_URL=http://homelab-carriere:8000
+    volumes:
+      - ./config:/config:ro
+      - ./data:/data
+      - /var/lib/homelab-dashboard/status:/host-status:ro
+      - /var/lib/homelab-dashboard/requests:/host-requests
+    tmpfs:
+      - /tmp:size=8m
+    networks:
+      - homelab-net
+      - socket-proxy-net
+      - monitoring_default
+
+networks:
+  homelab-net:
+    external: true
+  socket-proxy-net:
+    external: true
+  monitoring_default:
+    external: true
