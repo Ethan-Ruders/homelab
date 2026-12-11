@@ -51,6 +51,9 @@ flowchart LR
 | DNS local | `adguard-home` | `adguard.homelab` | Résolution `*.homelab` / `*.homelab.lan` et filtrage DNS (`:53`) | Actif |
 | Automatisation | `n8n` | `n8n.homelab` | Webhooks PowerTrack (`POST`/`GET`), surveillance services, alertes backup, veille vocale & radar stages/alternance | Actif |
 | Cloud personnel | `nextcloud` (+ `nextcloud-db`, `nextcloud-redis`, `nextcloud-cron`) | `cloud.homelab.lan` | Fichiers Mac / iPhone / PC (données sur le HDD 4 To, copie nocturne sur le disque 1 To), accès LAN et WireGuard uniquement | Actif |
+| Gestionnaire de mots de passe | `vaultwarden` | `vault.homelab.lan` | Coffre compatible Bitwarden, inscriptions fermées, 2FA TOTP, accès LAN et WireGuard uniquement | Actif |
+| Photos | `immich-server` (+ `immich-machine-learning`, `immich-db`, `immich-redis`) | `photos.homelab.lan` | Photos sur disque dédié 1 To (HDD 4 To, `/srv/immich`), IA sur CPU limitée à 1,5 Go, base sauvegardée chaque nuit | Actif |
+| Disponibilité | `uptime-kuma` | `status.homelab.lan` | Sondes HTTP/TLS des services, alertes Discord (complète Prometheus/Grafana) | Actif |
 | Radar Carrière | `homelab-carriere` | `carriere.homelab.lan` *(redirection depuis `carriere.homelab`)* | Suivi candidatures (offres, entreprises ≤ 30 min IGN) & export Excel (`.xlsx`, protégé par Authelia) | Actif |
 | Radar Stages GPSE | `homelab-carriere-gpse` | `stages-gpse.homelab.lan` | Stages & spontanées Génie Physique & Systèmes Embarqués (≤ 45 min Plouédern, accès Authelia `gpse` / `admins`) | Actif |
 | Synthèse vocale | `homelab-tts` | *(réseau interne `homelab-net`)* | Sidecar Python/FFmpeg de conversion PCM → OGG Opus & upload vocal Discord pour `n8n` (contient aussi Piper local optionnel) | Actif |

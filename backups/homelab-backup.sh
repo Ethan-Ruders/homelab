@@ -79,6 +79,27 @@ if [ -f "/home/ethan/npm/data/database.sqlite" ]; then
     backup_sqlite "/home/ethan/npm/data/database.sqlite" "$STAGE/npm/database.sqlite"
 fi
 
+# 3b. Vaultwarden (coffre chiffré côté client, mais clés RSA et pièces jointes à garder) et Uptime Kuma
+VW_DATA="/var/lib/docker/volumes/vaultwarden_vaultwarden_data/_data"
+if [ -f "$VW_DATA/db.sqlite3" ]; then
+    mkdir -p "$STAGE/vaultwarden"
+    backup_sqlite "$VW_DATA/db.sqlite3" "$STAGE/vaultwarden/db.sqlite3"
+    for item in rsa_key.pem rsa_key.pub.pem config.json attachments sends; do
+        if [ -e "$VW_DATA/$item" ]; then cp -a "$VW_DATA/$item" "$STAGE/vaultwarden/"; fi
+    done
+fi
+KUMA_DB="/var/lib/docker/volumes/uptime-kuma_uptime_kuma_data/_data/kuma.db"
+if [ -f "$KUMA_DB" ]; then
+    mkdir -p "$STAGE/uptime-kuma"
+    backup_sqlite "$KUMA_DB" "$STAGE/uptime-kuma/kuma.db"
+fi
+
+# 3c. Immich : base PostgreSQL seulement (les photos restent sur /srv/immich, sans copie pour l'instant)
+if docker ps --format '{{.Names}}' | grep -qx immich-db; then
+    mkdir -p "$STAGE/immich"
+    docker exec immich-db pg_dump -U immich -Fc immich > "$STAGE/immich/immich.dump"
+fi
+
 # 4. PKI & service configs
 if [ -d "/home/ethan/homelab-ca" ]; then
     cp -a "/home/ethan/homelab-ca" "$STAGE/homelab-ca"

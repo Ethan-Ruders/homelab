@@ -1,0 +1,32 @@
+# Uptime Kuma : https://status.homelab.lan, vérifie que les services répondent (HTTP, certificats)
+# et alerte sur Discord. Complète Prometheus/Grafana (métriques), sans le remplacer.
+name: uptime-kuma
+
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:2
+    container_name: uptime-kuma
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    mem_limit: 256m
+    pids_limit: 256
+    # Les noms *.homelab.lan sont des alias réseau de NPM (stacks/core). CA interne (certificat public seul) pour vérifier TLS.
+    environment:
+      TZ: Europe/Paris
+      NODE_EXTRA_CA_CERTS: /etc/homelab-ca/homelab-root-ca.crt
+    volumes:
+      - uptime_kuma_data:/app/data
+      - /home/ethan/homelab-ca/homelab-root-ca.crt:/etc/homelab-ca/homelab-root-ca.crt:ro
+    networks:
+      - homelab-net
+
+volumes:
+  uptime_kuma_data:
+
+networks:
+  homelab-net:
+    external: true

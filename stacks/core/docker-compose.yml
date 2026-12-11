@@ -16,7 +16,15 @@ services:
       - ./npm/data:/data
       - ./npm/letsencrypt:/etc/letsencrypt
     networks:
-      - homelab-net
+      homelab-net:
+        # Les conteneurs (Uptime Kuma) joignent les vhosts *.homelab.lan via NPM, sans repasser par l'IP de l'hôte (bloquée par UFW).
+        aliases:
+          - cloud.homelab.lan
+          - vault.homelab.lan
+          - photos.homelab.lan
+          - status.homelab.lan
+          - carriere.homelab.lan
+          - stages-gpse.homelab.lan
 
   # --- DNS LOCAL & BLOQUEUR DE PUB ---
   adguard-home:
