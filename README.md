@@ -12,7 +12,7 @@ Dépôt Infrastructure-as-Code et documentation du homelab personnel hébergé s
 | :--- | :--- |
 | Hôte | Dell Precision T1700, Xeon E3-1241 v3 (4c/8t), **32 Go** DDR3 |
 | Stockage | HDD système 1 To (VMs) + **HDD 4 To** `hdd-4to` (sauvegardes `vzdump`, ISO, futurs volumes de données) |
-| VMs | `100 OPNsense-FW` 4 Go · `101 Serveur-Linux` 12 Go / 100 Go · `102 devbox` 4 Go / 60 Go |
+| VMs | `100 OPNsense-FW` 4 Go · `101 Serveur-Linux` 12 Go / 100 Go (+ 500 Go Nextcloud sur le 4 To, + 500 Go de copie sur le 1 To) · `102 devbox` 4 Go / 60 Go |
 
 Détails dans [docs/architecture.md](docs/architecture.md).
 
@@ -50,6 +50,7 @@ flowchart LR
 | Reverse Proxy | `nginx-proxy-manager` | `npm.homelab` | Terminaison TLS, `auth_request` Authelia & routage HTTPS (`127.0.0.1:81`) | Actif |
 | DNS local | `adguard-home` | `adguard.homelab` | Résolution `*.homelab` / `*.homelab.lan` et filtrage DNS (`:53`) | Actif |
 | Automatisation | `n8n` | `n8n.homelab` | Webhooks PowerTrack (`POST`/`GET`), surveillance services, alertes backup, veille vocale & radar stages/alternance | Actif |
+| Cloud personnel | `nextcloud` (+ `nextcloud-db`, `nextcloud-redis`, `nextcloud-cron`) | `cloud.homelab.lan` | Fichiers Mac / iPhone / PC (données sur le HDD 4 To, copie nocturne sur le disque 1 To), accès LAN et WireGuard uniquement | Actif |
 | Radar Carrière | `homelab-carriere` | `carriere.homelab.lan` *(redirection depuis `carriere.homelab`)* | Suivi candidatures (offres, entreprises ≤ 30 min IGN) & export Excel (`.xlsx`, protégé par Authelia) | Actif |
 | Radar Stages GPSE | `homelab-carriere-gpse` | `stages-gpse.homelab.lan` | Stages & spontanées Génie Physique & Systèmes Embarqués (≤ 45 min Plouédern, accès Authelia `gpse` / `admins`) | Actif |
 | Synthèse vocale | `homelab-tts` | *(réseau interne `homelab-net`)* | Sidecar Python/FFmpeg de conversion PCM → OGG Opus & upload vocal Discord pour `n8n` (contient aussi Piper local optionnel) | Actif |
@@ -80,6 +81,7 @@ flowchart LR
 | [`stacks/n8n/workflows/`](stacks/n8n/workflows/powertrack-post.json) | Base `n8n` (exports nettoyés) | Workflows PowerTrack, alertes Discord, veille vocale & radar stages/alternance |
 | [`stacks/carriere/`](stacks/carriere/docker-compose.yml) | `/home/ethan/carriere-docker/` | App web FastAPI `homelab-carriere` (`carriere.homelab`), collecteurs d'offres/entreprises & export Excel |
 | [`stacks/carriere-gpse/`](stacks/carriere-gpse/docker-compose.yml) | `/home/ethan/carriere-gpse-docker/` | App web FastAPI `homelab-carriere-gpse` (`stages-gpse.homelab.lan`), stages GPSE ≤ 45 min Plouédern & export Excel |
+| [`stacks/nextcloud/`](stacks/nextcloud/docker-compose.yml) | `/home/ethan/nextcloud-docker/` | Nextcloud 35 (Apache), PostgreSQL 17 et Redis dédiés sur le réseau interne `nc-net`, données dans `/srv/nextcloud` |
 | [`stacks/tts/`](stacks/tts/docker-compose.yml) | `/home/ethan/tts-docker/` | Sidecar `homelab-tts` (conversion PCM → OGG Opus, waveform & upload Discord) |
 | [`stacks/gitea/docker-compose.yml`](stacks/gitea/docker-compose.yml) | `/home/ethan/gitea-docker/docker-compose.yml` | Forge Gitea interne |
 | [`stacks/homepage/`](stacks/homepage/docker-compose.yml) | `/home/ethan/homepage-docker/` | Page d'accueil Homepage, `.env.example` et fichiers YAML |
@@ -87,6 +89,7 @@ flowchart LR
 | [`pki/`](pki/ca.cnf) | `/home/ethan/homelab-ca/` | Modèles OpenSSL Root CA (`ca.cnf`) et certificat SAN (`leaf.cnf`) |
 | [`backups/homelab-backup.sh`](backups/homelab-backup.sh) | `/usr/local/sbin/homelab-backup.sh` | Script de sauvegarde logique quotidienne (VM 101), archive chiffrée `age` |
 | [`backups/homelab-health-alert.sh`](backups/homelab-health-alert.sh) | `/usr/local/sbin/homelab-health-alert.sh` | Contrôle quotidien (backup, TLS, disque), alertes `OnFailure`, bannissements Fail2ban & scan LogQL Loki |
+| [`backups/nextcloud-copy.sh`](backups/nextcloud-copy.sh) | `/usr/local/sbin/nextcloud-copy.sh` | Copie nocturne Nextcloud 4 To → 1 To (instantanés `rsync --link-dest`, 7 conservés) |
 | [`backups/systemd/`](backups/systemd/homelab-backup.timer) | `/etc/systemd/system/` | Services & timers (`03:30` backup, `08:00` santé, toutes les `5 min` veille sécurité Loki) |
 | [`backups/proxmox/jobs.cfg`](backups/proxmox/jobs.cfg) | `/etc/pve/jobs.cfg` *(hôte Proxmox)* | Tâche hebdomadaire `vzdump` de 100, 101 et 102 vers le HDD 4 To `hdd-4to` (4 dernières conservées) |
 | [`system/51homelab-unattended`](system/51homelab-unattended) | `/etc/apt/apt.conf.d/51homelab-unattended` | Mises à jour de sécurité APT automatiques (sans reboot auto) |

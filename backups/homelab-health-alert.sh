@@ -234,6 +234,12 @@ case "${1:-}" in
             "Échec de la sauvegarde quotidienne Homelab" \
             "Service homelab-backup.service en erreur. Dernières lignes :"$'\n'"$logs"
         ;;
+    --nextcloud-copy-failed)
+        logs="$(journalctl -u nextcloud-copy.service -n 10 --no-pager 2>&1 || true)"
+        send_alert "critical" \
+            "Échec de la copie nocturne Nextcloud" \
+            "Service nextcloud-copy.service en erreur (copie 4 To -> 1 To). Dernières lignes :"$'\n'"$logs"
+        ;;
     --daily-check)
         issues=()
         severity="warning"

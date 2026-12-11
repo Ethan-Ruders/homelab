@@ -56,6 +56,28 @@ Orchestrée par `systemd` ([`homelab-backup.timer`](../backups/systemd/homelab-b
 
 ---
 
+## 2 ter. Copie nocturne Nextcloud (HDD 4 To → HDD 1 To)
+
+- **Planification :** [`nextcloud-copy.timer`](../backups/systemd/nextcloud-copy.timer) tous les jours à `02:30` UTC (`03:30` à Paris).
+- **Fonctionnement :** [`nextcloud-copy.sh`](../backups/nextcloud-copy.sh) passe Nextcloud en mode maintenance, exporte la base (`pg_dump -Fc`), copie `config/`, puis synchronise `/srv/nextcloud/data` vers `/srv/nextcloud-copy/snapshots/<date>/` avec `rsync --link-dest` : chaque instantané est complet, mais les fichiers inchangés ne prennent pas de place en plus.
+- **Rétention :** 7 instantanés ; `latest` pointe sur le plus récent.
+- **Alerte :** en cas d'échec, `nextcloud-copy-alert.service` envoie les 10 dernières lignes du journal sur Discord (`--nextcloud-copy-failed`).
+
+### Restaurer depuis la copie
+```bash
+# Un fichier : il suffit de le recopier, l'arborescence est lisible telle quelle
+sudo ls /srv/nextcloud-copy/snapshots/latest/data/ethan/files/
+# Tout Nextcloud :
+cd ~/nextcloud-docker && docker compose stop nextcloud nextcloud-cron
+sudo rsync -aHAX --delete /srv/nextcloud-copy/snapshots/latest/data/ /srv/nextcloud/data/
+sudo cat /srv/nextcloud-copy/snapshots/latest/nextcloud-db.dump \
+  | docker exec -i nextcloud-db pg_restore -U nextcloud -d nextcloud --clean --if-exists
+docker compose start nextcloud nextcloud-cron
+docker exec -u www-data nextcloud php occ files:scan --all
+```
+
+---
+
 ## 3. Vérification et procédures de restauration
 
 Le déchiffrement se fait **sur le poste d'administration**, seul détenteur de la clé privée `age`. On rapatrie l'archive, on la déchiffre localement, puis on renvoie uniquement ce qui doit être restauré.

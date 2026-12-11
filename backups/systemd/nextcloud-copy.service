@@ -1,0 +1,12 @@
+[Unit]
+Description=Copie nocturne Nextcloud (HDD 4 To -> disque 1 To)
+After=docker.service
+RequiresMountsFor=/srv/nextcloud /srv/nextcloud-copy
+Requires=docker.service
+OnFailure=nextcloud-copy-alert.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nextcloud-copy.sh
+Nice=10
+IOSchedulingClass=idle

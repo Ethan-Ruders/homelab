@@ -1,0 +1,7 @@
+[Unit]
+Description=Alerte Discord si la copie Nextcloud échoue
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homelab-health-alert.sh --nextcloud-copy-failed

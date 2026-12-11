@@ -20,6 +20,7 @@
   loop:
     - homelab-backup.sh
     - homelab-health-alert.sh
+    - nextcloud-copy.sh
 
 - name: Deploy systemd service and timer units
   ansible.builtin.copy:

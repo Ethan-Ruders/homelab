@@ -18,7 +18,7 @@
 | VMID | Nom | Rôle | RAM allouée | Disque système | Démarrage auto |
 | :---: | :--- | :--- | :---: | :---: | :---: |
 | `100` | `OPNsense-FW` | Pare-feu, routage inter-réseaux, relais DNS (`192.168.1.22`) et serveur VPN WireGuard | 4 Go | 32 Go | ordre `1` |
-| `101` | `Serveur-Linux` | Hôte Ubuntu 26.04 / Docker (`10.0.0.74`) hébergeant l'ensemble des stacks applicatives | 12 Go | 100 Go | ordre `2` |
+| `101` | `Serveur-Linux` | Hôte Ubuntu 26.04 / Docker (`10.0.0.74`) hébergeant l'ensemble des stacks applicatives | 12 Go | 100 Go + 2 disques Nextcloud (voir §7) | ordre `2` |
 | `102` | `devbox` (CT LXC non privilégié) | Environnement de développement (`10.0.0.80`), isolé du LAN par `nftables` (sortie Internet uniquement) | 4 Go | 60 Go | ordre `3` |
 
 Environ **12 Go de RAM** restent libres pour l'hôte Proxmox et de futurs services.
@@ -133,3 +133,21 @@ La stack [`stacks/homepage/docker-compose.yml`](../stacks/homepage/docker-compos
   | `#infra-backups` | Uptime des services, backups, contrôle quotidien (disque, TLS), OOM Docker, pics 5xx NPM, santé des APIs Carrière |
   | `#veille-tech` | Briefing vocal hebdomadaire IA, Cyber et Tech |
   | `#stages-alternance` | Nouvelles offres uniquement (radar + mail IMAP) |
+
+---
+
+## 7. Cloud personnel Nextcloud (`https://cloud.homelab.lan`)
+
+Déployé le 10/12/2026 pour libérer de la place sur le Mac, l'iPhone et le PC fixe.
+
+| Élément | Détail |
+| :--- | :--- |
+| Stack | [`stacks/nextcloud/`](../stacks/nextcloud/docker-compose.yml) : `nextcloud:35-apache`, `nextcloud-cron` (tâches de fond toutes les 5 min), `postgres:17-alpine` et `redis:7-alpine` dédiés sur le réseau interne `nc-net`. Seul `nextcloud` est aussi sur `homelab-net` |
+| Données | Disque virtuel `scsi1` de 500 Go sur le stockage `hdd-4to` (HDD 4 To), monté sur `/srv/nextcloud` (`/srv/nextcloud/data` → `/var/www/html/data`) |
+| Copie | Disque virtuel `scsi2` de 500 Go sur `local-lvm` (HDD 1 To), monté sur `/srv/nextcloud-copy`, alimenté chaque nuit par [`nextcloud-copy.sh`](../backups/nextcloud-copy.sh) |
+| Sauvegardes Proxmox | Les deux disques sont marqués `backup=0` : `vzdump` ne recopie pas 500 Go chaque semaine |
+| Reverse proxy | Vhost manuel [`http.conf`](../stacks/core/npm-custom/http.conf) dans NPM (certificat `*.homelab.lan`, pas de limite de taille d'upload, pas de mise en tampon). Volontairement sans ForwardAuth Authelia, qui casse les clients WebDAV |
+| Exposition | LAN et WireGuard uniquement, aucune redirection de port publique |
+| Durcissement | `no-new-privileges`, `cap_drop: [ALL]` avec `cap_add` minimaux, limites mémoire/PIDs, protection anti-bruteforce native de Nextcloud |
+
+Les deux disques étant sur deux HDD physiques différents, la panne de l'un n'emporte pas les fichiers. Il n'y a en revanche **aucune copie hors du serveur** (incendie, vol, surtension) : un stockage distant chiffré reste l'amélioration à prévoir.

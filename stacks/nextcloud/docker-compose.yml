@@ -1,0 +1,106 @@
+# Nextcloud : fichiers sur le HDD 4 To (/srv/nextcloud), copie nocturne sur le disque 1 To (/srv/nextcloud-copy).
+# Accès uniquement LAN / WireGuard via https://cloud.homelab.lan (NPM, vhost dans stacks/core/npm-custom/http.conf).
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+x-nextcloud-env: &nextcloud-env
+  POSTGRES_HOST: nextcloud-db
+  POSTGRES_DB: nextcloud
+  POSTGRES_USER: nextcloud
+  POSTGRES_PASSWORD: ${NC_DB_PASSWORD:?}
+  REDIS_HOST: nextcloud-redis
+  REDIS_HOST_PASSWORD: ${NC_REDIS_PASSWORD:?}
+  NEXTCLOUD_ADMIN_USER: ${NC_ADMIN_USER:-ethan}
+  NEXTCLOUD_ADMIN_PASSWORD: ${NC_ADMIN_PASSWORD:?}
+  NEXTCLOUD_TRUSTED_DOMAINS: cloud.homelab.lan
+  TRUSTED_PROXIES: ${NC_TRUSTED_PROXIES:?}
+  OVERWRITEPROTOCOL: https
+  OVERWRITECLIURL: https://cloud.homelab.lan
+  APACHE_DISABLE_REWRITE_IP: "1"
+  PHP_MEMORY_LIMIT: 1024M
+  PHP_UPLOAD_LIMIT: 16G
+  TZ: Europe/Paris
+
+services:
+  nextcloud:
+    <<: *hardening
+    image: nextcloud:35-apache
+    container_name: nextcloud
+    mem_limit: 1536m
+    pids_limit: 512
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, NET_BIND_SERVICE, KILL]
+    environment: *nextcloud-env
+    volumes:
+      - nextcloud_html:/var/www/html
+      - /srv/nextcloud/data:/var/www/html/data
+    depends_on:
+      nextcloud-db:
+        condition: service_healthy
+      nextcloud-redis:
+        condition: service_started
+    networks:
+      - homelab-net
+      - nc-net
+
+  nextcloud-cron:
+    <<: *hardening
+    image: nextcloud:35-apache
+    container_name: nextcloud-cron
+    entrypoint: /cron.sh
+    mem_limit: 512m
+    pids_limit: 128
+    cap_add: [SETUID, SETGID, DAC_OVERRIDE]
+    environment: *nextcloud-env
+    volumes:
+      - nextcloud_html:/var/www/html
+      - /srv/nextcloud/data:/var/www/html/data
+    depends_on:
+      - nextcloud
+    networks:
+      - nc-net
+
+  nextcloud-db:
+    <<: *hardening
+    image: postgres:17-alpine
+    container_name: nextcloud-db
+    mem_limit: 512m
+    pids_limit: 256
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
+    environment:
+      POSTGRES_DB: nextcloud
+      POSTGRES_USER: nextcloud
+      POSTGRES_PASSWORD: ${NC_DB_PASSWORD:?}
+    volumes:
+      - nextcloud_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nextcloud -d nextcloud"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    networks:
+      - nc-net
+
+  nextcloud-redis:
+    <<: *hardening
+    image: redis:7-alpine
+    container_name: nextcloud-redis
+    command: ["redis-server", "--requirepass", "${NC_REDIS_PASSWORD:?}", "--save", "", "--appendonly", "no"]
+    mem_limit: 128m
+    pids_limit: 64
+    cap_add: [SETUID, SETGID]
+    networks:
+      - nc-net
+
+volumes:
+  nextcloud_html:
+  nextcloud_db:
+
+networks:
+  homelab-net:
+    external: true
+  nc-net:
+    internal: true

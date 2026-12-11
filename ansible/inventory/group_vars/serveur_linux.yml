@@ -61,11 +61,15 @@ homelab_systemd_units:
   - homelab-cert-check.timer
   - homelab-security-watch.service
   - homelab-security-watch.timer
+  - nextcloud-copy.service
+  - nextcloud-copy.timer
+  - nextcloud-copy-alert.service
 
 homelab_systemd_timers:
   - homelab-backup.timer
   - homelab-cert-check.timer
   - homelab-security-watch.timer
+  - nextcloud-copy.timer
 
 homelab_stack_dirs:
   - /home/ethan/anisette-docker
@@ -83,9 +87,12 @@ homelab_stack_dirs:
   - /home/ethan/monitoring/grafana/provisioning/dashboards
   - /home/ethan/monitoring/grafana/provisioning/datasources
   - /home/ethan/n8n-docker
+  - /home/ethan/nextcloud-docker
   - /home/ethan/tts-docker
 
 homelab_stack_files:
+  - src: stacks/nextcloud/docker-compose.yml
+    dest: /home/ethan/nextcloud-docker/docker-compose.yml
   - src: stacks/core/docker-compose.yml
     dest: /home/ethan/docker-compose.yml
   - src: stacks/anisette/docker-compose.yml
@@ -138,6 +145,8 @@ homelab_npm_custom_files:
     dest: /home/ethan/npm/data/nginx/custom/authelia-location.conf
   - src: stacks/core/npm-custom/authelia-authrequest.conf
     dest: /home/ethan/npm/data/nginx/custom/authelia-authrequest.conf
+  - src: stacks/core/npm-custom/http.conf
+    dest: /home/ethan/npm/data/nginx/custom/http.conf
 
 homelab_active_compose_dirs:
   - /home/ethan
