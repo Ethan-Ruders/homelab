@@ -227,7 +227,9 @@ function renderUpdates(s) {
   } else if (b && b.ended && Date.now() / 1000 - b.ended < 3600) {
     bulk = `<p class="muted">Dernière mise à jour groupée : ${b.done.length}/${b.total} faite(s)${b.failed ? ` · <b>arrêtée sur ${esc(b.failed)}</b>` : ""}.</p>`;
   }
-  $("updates").innerHTML = `<p class="muted">${u.imagesWithUpdates || 0} image(s) sur ${u.totalImages} ont une version plus récente.</p>` + bulk +
+  if (b && b.running && b.auto) bulk = bulk.replace("Mise à jour groupée", "Mise à jour automatique");
+  const auto = s.auto_update ? `<p class="muted">Automatiques chaque nuit à ${esc(s.auto_update.replace(":", " h "))}, une par une ; en cas d’échec, retour à la version d’avant.</p>` : "";
+  $("updates").innerHTML = `<p class="muted">${u.imagesWithUpdates || 0} image(s) sur ${u.totalImages} ont une version plus récente.</p>` + auto + bulk +
     svcs.map((v) => `<div class="item"><div class="k"><a href="#/service/${esc(v.id)}">${esc(v.name)}</a></div><div class="v">
       <button class="btn small ghost" data-notes="${esc(v.id)}">Notes</button>
       ${v.actions.includes("update") ? `<button class="btn small" data-act="update" data-target="${esc(v.id)}" data-label="Mettre à jour ${esc(v.name)} ? Le service sera coupé quelques secondes. Tu pourras revenir à la version d’avant.">Mettre à jour</button>` : '<span class="muted">via SSH</span>'}</div></div>`).join("") +

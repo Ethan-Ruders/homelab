@@ -48,6 +48,8 @@ NC_PASS = os.environ.get("NEXTCLOUD_APP_PASSWORD", "")
 GEOIP_FILE = Path(os.environ.get("GEOIP_FILE", "/app/geoip/dbip-country-lite.csv.gz"))
 CONFIG_DIR = Path(os.environ.get("CONFIG_DIR", "/config"))
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
+# Mises à jour automatiques des services : chaque nuit à cette heure (Europe/Paris), vide = désactivées.
+AUTO_UPDATE_AT = os.environ.get("AUTO_UPDATE_AT", "05:30").strip()
 HOST_STATUS = Path(os.environ.get("HOST_STATUS", "/host-status/status.json"))
 HOST_REQUESTS = Path(os.environ.get("HOST_REQUESTS", "/host-requests"))
 STATIC = Path(__file__).parent / "static"
@@ -585,6 +587,8 @@ async def refresher() -> None:
                     if st and st.get("used") is not None:
                         await asyncio.to_thread(sample, "hdd-4to", float(st["used"]))
                     await asyncio.to_thread(write_summary_file)
+                    if (state["arcane"].get("summary") or {}).get("imagesWithUpdates") and auto_update_due():
+                        start_bulk("automatique", auto=True)
             except Exception:
                 pass
             state["updated"] = time.time()
@@ -754,6 +758,12 @@ def night_summary(counts: dict) -> list[str]:
     crashes = [e for e in state["events"] or [] if e["kind"] == "oom" or (e["kind"] == "die" and str(e.get("exit")) not in NORMAL_EXIT)]
     if crashes:
         lines.append(f"⚠️ {len(crashes)} arrêt(s) inattendu(s) de conteneur")
+    b = state["bulk"]
+    if b and b.get("auto") and b.get("ended") and time.time() - b["ended"] < 12 * 3600:
+        if b.get("failed"):
+            lines.append(f"⚠️ Mises à jour automatiques : {len(b['done'])} faite(s), arrêt sur {b['failed']} (retour à la version d’avant)")
+        elif b["done"]:
+            lines.append(f"⬆️ Mises à jour automatiques : {', '.join(b['done'])}")
     upd = (state["arcane"].get("summary") or {}).get("imagesWithUpdates")
     if upd:
         lines.append(f"⬆️ {upd} image(s) à mettre à jour")
@@ -831,7 +841,7 @@ def build_state(user: str | None = None) -> dict:
         },
         "uptime": uptime_view(), "adguard": (state["host"] or {}).get("adguard"),
         "smart": state["smart"], "network": state["opnsense"], "calendar": state["calendar"],
-        "spark": state["spark"], "bulk": state["bulk"],
+        "spark": state["spark"], "bulk": state["bulk"], "auto_update": AUTO_UPDATE_AT or None,
         "maintenance": (state["host"] or {}).get("maintenance"),
         "scan_running": (((state["host"] or {}).get("jobs") or {}).get("carriere_scan") or {}).get("active") == "active",
         "rollback": (state["host"] or {}).get("rollback") or {},
@@ -1052,24 +1062,63 @@ async def run_action(action: str, target: str, user: str = "inconnu") -> tuple[b
         return True, "lancé, résultats sur Discord", "Career Radar"
 
     if action == "update-all":
-        if state["bulk"] and state["bulk"].get("running"):
-            return False, "déjà en cours", "toutes les images"
-        todo = []
-        for svc in all_services():
-            st, _ = service_status(svc)
-            if "update" in allowed_actions(svc, st):
-                todo.append(svc)
-        if not todo:
-            return False, "rien à mettre à jour", "toutes les images"
-        state["bulk"] = {"running": True, "total": len(todo), "done": [], "current": None, "failed": None,
-                         "started": time.time()}
-        asyncio.create_task(bulk_update(todo, user))
-        return True, f"{len(todo)} service(s), un par un", "toutes les images"
+        return start_bulk(user)
 
     raise HTTPException(400, "action inconnue")
 
 
-async def bulk_update(todo: list[dict], user: str) -> None:
+def start_bulk(user: str, auto: bool = False) -> tuple[bool, str, str]:
+    if state["bulk"] and state["bulk"].get("running"):
+        return False, "déjà en cours", "toutes les images"
+    todo = []
+    for svc in all_services():
+        st, _ = service_status(svc)
+        if "update" in allowed_actions(svc, st):  # jamais les services protégés ni ceux déjà en panne
+            todo.append(svc)
+    if not todo:
+        return False, "rien à mettre à jour", "toutes les images"
+    state["bulk"] = {"running": True, "total": len(todo), "done": [], "current": None, "failed": None,
+                     "started": time.time(), "auto": auto}
+    asyncio.create_task(bulk_update(todo, user, auto))
+    return True, f"{len(todo)} service(s), un par un", "toutes les images"
+
+
+AUTO_STATE = DATA_DIR / "auto-update.json"
+
+
+def auto_update_due() -> bool:
+    """Vrai une seule fois par nuit, à l'heure réglée, hors maintenance et hors sauvegarde en cours."""
+    if not re.fullmatch(r"\d{1,2}:\d{2}", AUTO_UPDATE_AT):
+        return False
+    now = datetime.now(TZ)
+    h, m = map(int, AUTO_UPDATE_AT.split(":"))
+    if (now.hour, now.minute) < (h, m) or now.hour > h + 1:  # fenêtre d'une heure et demie
+        return False
+    try:
+        last = json.loads(AUTO_STATE.read_text()).get("date")
+    except (OSError, ValueError):
+        last = None
+    if last == now.date().isoformat():
+        return False
+    host = state["host"] or {}
+    if host.get("maintenance") or any(i.get("running") for i in backups_view()["items"]):
+        return False
+    AUTO_STATE.write_text(json.dumps({"date": now.date().isoformat(), "at": time.time()}))
+    return True
+
+
+async def rollback_later(svc: dict) -> None:
+    """Après un échec de mise à jour automatique : remet l'image d'avant dès que l'historique la connaît."""
+    for _ in range(10):
+        await asyncio.sleep(60)
+        if svc["container"] in ((await asyncio.to_thread(read_host_status) or {}).get("rollback") or {}):
+            (HOST_REQUESTS / f"rollback--{svc['container']}").write_text(str(time.time()))
+            journal("automatique", "rollback", svc["name"], "retour à la version d’avant demandé", True)
+            return
+    journal("automatique", "rollback", svc["name"], "version d’avant introuvable, à vérifier", False)
+
+
+async def bulk_update(todo: list[dict], user: str, auto: bool = False) -> None:
     """Met à jour les services un par un ; s'arrête au premier qui ne revient pas en ligne."""
     h = {"X-Api-Key": ARCANE_KEY}
     b = state["bulk"]
@@ -1094,6 +1143,8 @@ async def bulk_update(todo: list[dict], user: str) -> None:
                 journal(user, "update", svc["name"], "mis à jour" if ok else "échec, mises à jour groupées arrêtées", ok)
                 if not ok:
                     b["failed"] = svc["name"]
+                    if auto:
+                        asyncio.create_task(rollback_later(svc))
                     break
                 b["done"].append(svc["name"])
                 bump()

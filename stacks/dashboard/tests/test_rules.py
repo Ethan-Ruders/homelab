@@ -118,3 +118,14 @@ def test_no_secret_in_state(monkeypatch):
     monkeypatch.setattr(main, "PVE_TOKEN", "dashboard@pve!dash=pve_secret_value")
     body = client.get("/api/state").text
     assert "arc_secret_value" not in body and "pve_secret_value" not in body
+
+
+def test_auto_update_skips_protected(monkeypatch):
+    """Les mises à jour automatiques suivent les mêmes règles : jamais un service protégé."""
+    started = {}
+    monkeypatch.setattr(main.asyncio, "create_task", lambda coro: (started.setdefault("todo", coro.cr_frame.f_locals["todo"]), coro.close()))
+    main.state["bulk"] = None
+    main.start_bulk("automatique", auto=True)
+    names = {s["container"] for s in started.get("todo", [])}
+    assert "nextcloud" in names  # noms de conteneurs
+    assert not names & main.PROTECTED
