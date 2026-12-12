@@ -12,7 +12,7 @@ services:
     restart: unless-stopped
     user: "1000:1000"
     read_only: true
-    mem_limit: 192m
+    mem_limit: 256m
     pids_limit: 64
     cap_drop:
       - ALL

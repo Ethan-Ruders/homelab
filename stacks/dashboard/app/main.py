@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import yaml
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 TZ = ZoneInfo(os.environ.get("TZ", "Europe/Paris"))
@@ -38,6 +38,14 @@ ARCANE_KEY = os.environ.get("ARCANE_API_KEY", "")
 PVE_URL = os.environ.get("PROXMOX_URL", "https://192.168.1.200:8006")
 PVE_TOKEN = f"{os.environ.get('PROXMOX_TOKEN_ID', '')}={os.environ.get('PROXMOX_TOKEN_SECRET', '')}"
 CARRIERE_URL = os.environ.get("CARRIERE_URL", "http://homelab-carriere:8000")
+OPN_URL = os.environ.get("OPNSENSE_URL", "https://10.0.0.1:10443")
+OPN_KEY = os.environ.get("OPNSENSE_KEY", "")
+OPN_SECRET = os.environ.get("OPNSENSE_SECRET", "")
+NC_URL = os.environ.get("NEXTCLOUD_URL", "http://nextcloud")
+NC_HOST = os.environ.get("NEXTCLOUD_HOST", "cloud.homelab.lan")
+NC_USER = os.environ.get("NEXTCLOUD_USER", "")
+NC_PASS = os.environ.get("NEXTCLOUD_APP_PASSWORD", "")
+GEOIP_FILE = Path(os.environ.get("GEOIP_FILE", "/app/geoip/dbip-country-lite.csv.gz"))
 CONFIG_DIR = Path(os.environ.get("CONFIG_DIR", "/config"))
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 HOST_STATUS = Path(os.environ.get("HOST_STATUS", "/host-status/status.json"))
@@ -48,7 +56,10 @@ STATIC = Path(__file__).parent / "static"
 PROTECTED = {"authelia", "nginx-proxy-manager", "adguard-home", "homelab-dashboard", "arcane", "docker-socket-proxy"}
 
 state: dict = {"updated": None, "sources": {}, "docker": {}, "metrics": {}, "proxmox": {}, "arcane": {},
-               "host": {}, "loki": {}, "events": [], "carriere": {}, "certs": [], "trend": {}}
+               "host": {}, "loki": {}, "events": [], "carriere": {}, "certs": [], "trend": {},
+               "smart": [], "opnsense": {}, "calendar": [], "spark": {}, "bulk": None}
+_version = {"n": 0}  # augmente à chaque changement de l'état : le flux temps réel s'en sert
+_rate: dict[str, list[float]] = {}
 _config: dict = {"mtime": None, "data": {"groups": [], "disks": []}}
 _locks: set[str] = set()
 
@@ -288,7 +299,19 @@ async def fetch_carriere(c: httpx.AsyncClient) -> dict:
                 new += 1
         except ValueError:
             pass
-    return {"new_24h": new, "total": len(rows)}
+    def recent(o, hours):
+        try:
+            return datetime.fromisoformat(str(o.get("created_at")).replace("Z", "+00:00")) >= datetime.now(TZ) - timedelta(hours=hours)
+        except ValueError:
+            return False
+    live = [o for o in rows if str(o.get("statut", "")) not in ("Ignorée", "Ignoré", "Expirée", "Expiré")
+            and o.get("score_ia") is not None]
+    pool = [o for o in live if recent(o, 24)] or [o for o in live if recent(o, 24 * 7)]
+    top = sorted(pool, key=lambda o: o.get("score_ia") or 0, reverse=True)[:3]
+    return {"new_24h": new, "total": len(rows), "top": [
+        {"titre": o.get("titre"), "entreprise": o.get("entreprise_nom"), "ville": o.get("ville"),
+         "score": o.get("score_ia"), "contrat": o.get("type_contrat"),
+         "url": o.get("url_directe") or o.get("url_carrieres")} for o in top]}
 
 
 def fetch_certs() -> list:
@@ -322,49 +345,250 @@ def read_host_status() -> dict:
     return data
 
 
+async def fetch_spark(c: httpx.AsyncClient) -> dict:
+    """Courbes des 24 dernières heures (un point toutes les 30 min) pour les tuiles."""
+    end = time.time()
+    out = {}
+    queries = {"cpu": '100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])))',
+               "mem": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)"}
+    for k, q in queries.items():
+        r = await c.get(f"{PROMETHEUS_URL}/api/v1/query_range",
+                        params={"query": q, "start": end - 86400, "end": end, "step": 1800})
+        r.raise_for_status()
+        res = r.json()["data"]["result"]
+        out[k] = [round(float(v), 1) for _, v in res[0]["values"]] if res else []
+    return out
+
+
+async def fetch_smart(pc: httpx.AsyncClient) -> list:
+    """Santé des disques physiques de Proxmox (SMART), lecture seule."""
+    node = state["proxmox"].get("node") or "pve"
+    r = await pc.get(f"/nodes/{node}/disks/list")
+    r.raise_for_status()
+    out = []
+    for d in r.json()["data"]:
+        item = {"dev": d.get("devpath"), "model": (d.get("model") or "").replace("_", " "), "size": d.get("size"),
+                "health": d.get("health"), "type": d.get("type"), "wearout": d.get("wearout")}
+        try:
+            sm = (await pc.get(f"/nodes/{node}/disks/smart", params={"disk": d["devpath"]})).json().get("data") or {}
+            attrs = {a.get("name"): str(a.get("raw", "")) for a in sm.get("attributes", [])}
+            num = lambda k: int(re.match(r"\d+", attrs[k]).group()) if k in attrs and re.match(r"\d+", attrs[k]) else None
+            item.update(temp=num("Temperature_Celsius") or num("Airflow_Temperature_Cel"),
+                        hours=num("Power_On_Hours"), realloc=num("Reallocated_Sector_Ct"),
+                        pending=num("Current_Pending_Sector"), uncorrectable=num("Offline_Uncorrectable"))
+        except (httpx.HTTPError, ValueError):
+            pass
+        bad = (item.get("health") not in ("PASSED", "OK") or (item.get("realloc") or 0) > 0
+               or (item.get("pending") or 0) > 0 or (item.get("uncorrectable") or 0) > 0)
+        item["status"] = "down" if bad else ("warn" if (item.get("temp") or 0) >= 50 else "ok")
+        out.append(item)
+    return out
+
+
+_opn_prev: dict = {}
+
+
+async def fetch_opnsense(c: httpx.AsyncClient) -> dict:
+    """Débit Internet, passerelles et pairs WireGuard (API OPNsense, clé en lecture)."""
+    if not (OPN_KEY and OPN_SECRET):
+        raise RuntimeError("non configuré")
+    ctx = ssl.create_default_context(cafile=str(CONFIG_DIR / "opnsense.pem"))
+    ctx.check_hostname = False  # certificat auto-signé d'OPNsense, épinglé dans config/opnsense.pem
+    async with httpx.AsyncClient(base_url=f"{OPN_URL}/api", verify=ctx, timeout=6.0, auth=(OPN_KEY, OPN_SECRET)) as oc:
+        traffic, gw, wg = await asyncio.gather(oc.get("/diagnostics/traffic/interface"),
+                                               oc.get("/routes/gateway/status"), oc.get("/wireguard/service/show"),
+                                               return_exceptions=True)
+
+    def js(r):  # chaque partie est facultative : la clé n'a que les droits utiles
+        try:
+            return r.json() if isinstance(r, httpx.Response) and r.status_code == 200 else {}
+        except ValueError:
+            return {}
+    if not js(traffic) and not js(wg):
+        raise RuntimeError("droits insuffisants" if isinstance(traffic, httpx.Response) and traffic.status_code in (401, 403) else "injoignable")
+    now = time.time()
+    rates = {}
+    for name, it in (js(traffic).get("interfaces") or {}).items():
+        rx, tx = float(it.get("bytes received", 0)), float(it.get("bytes transmitted", 0))
+        prev = _opn_prev.get(name)
+        if prev and now > prev[0]:
+            rates[name] = {"label": it.get("name") or name, "rx": max(0, (rx - prev[1]) / (now - prev[0])),
+                           "tx": max(0, (tx - prev[2]) / (now - prev[0]))}
+        _opn_prev[name] = (now, rx, tx)
+    gws = [{"name": g.get("name"), "status": g.get("status_translated") or g.get("status"),
+            "delay": g.get("delay"), "loss": g.get("loss")} for g in js(gw).get("items", [])]
+    peers = []
+    for row in js(wg).get("rows", []):
+        if row.get("type") != "peer":
+            continue
+        hs = row.get("latest-handshake") or 0
+        peers.append({"name": row.get("name") or row.get("public-key", "")[:8], "handshake": hs,
+                      "online": bool(hs) and now - float(hs) < 180,
+                      "rx": row.get("transfer-rx"), "tx": row.get("transfer-tx")})
+    return {"wan": rates.get("wan") or next(iter(rates.values()), None), "interfaces": rates,
+            "gateways": gws, "peers": peers}
+
+
+ICS_FIELD = re.compile(r"^(SUMMARY|DTSTART|DTEND|LOCATION)([^:]*):(.*)$", re.M)
+
+
+def _ics_time(params: str, value: str) -> tuple[float | None, bool]:
+    value = value.strip()
+    try:
+        if "VALUE=DATE" in params or len(value) == 8:
+            d = datetime.strptime(value[:8], "%Y%m%d").replace(tzinfo=TZ)
+            return d.timestamp(), True
+        if value.endswith("Z"):
+            return datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=ZoneInfo("UTC")).timestamp(), False
+        tzid = re.search(r"TZID=([^;:]+)", params)
+        tz = ZoneInfo(tzid.group(1)) if tzid else TZ
+        return datetime.strptime(value, "%Y%m%dT%H%M%S").replace(tzinfo=tz).timestamp(), False
+    except Exception:
+        return None, False
+
+
+async def fetch_calendar(c: httpx.AsyncClient) -> list:
+    """Événements d'aujourd'hui et de demain dans l'agenda Nextcloud (CalDAV, jeton d'application)."""
+    if not (NC_USER and NC_PASS):
+        raise RuntimeError("non configuré")
+    auth, hdr = (NC_USER, NC_PASS), {"Host": NC_HOST}
+    base = f"{NC_URL}/remote.php/dav/calendars/{NC_USER}/"
+    r = await c.request("PROPFIND", base, auth=auth, headers={**hdr, "Depth": "1"},
+                        content='<d:propfind xmlns:d="DAV:"><d:prop><d:displayname/></d:prop></d:propfind>')
+    r.raise_for_status()
+    hrefs = [h for h in re.findall(r"<d:href>([^<]+)</d:href>", r.text)
+             if h.rstrip("/") != base.replace(NC_URL, "").rstrip("/") and not re.search(r"/(inbox|outbox|trashbin)/$", h)]
+    start = datetime.now(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    s, e = (start.astimezone(ZoneInfo("UTC")).strftime("%Y%m%dT%H%M%SZ"),
+            (start + timedelta(days=2)).astimezone(ZoneInfo("UTC")).strftime("%Y%m%dT%H%M%SZ"))
+    body = f"""<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-data>
+<c:expand start="{s}" end="{e}"/></c:calendar-data></d:prop><c:filter><c:comp-filter name="VCALENDAR">
+<c:comp-filter name="VEVENT"><c:time-range start="{s}" end="{e}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"""
+    events = []
+    for h in hrefs:
+        rr = await c.request("REPORT", NC_URL + h, auth=auth, headers={**hdr, "Depth": "1", "Content-Type": "application/xml"},
+                             content=body)
+        if rr.status_code >= 400:
+            continue
+        cal = "anniversaire" if "birthday" in h else "agenda"
+        text = rr.text.replace("&#13;", "").replace("\r\n ", "")
+        for block in re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT", text, re.S):
+            f = {k: (prm, v) for k, prm, v in ICS_FIELD.findall(block)}
+            if "DTSTART" not in f:
+                continue
+            at, allday = _ics_time(*f["DTSTART"])
+            if at is None:
+                continue
+            events.append({"at": at, "allday": allday, "title": f.get("SUMMARY", ("", "Sans titre"))[1].strip()[:120],
+                           "place": f.get("LOCATION", ("", ""))[1].strip()[:80], "kind": cal})
+    events.sort(key=lambda e: (e["at"], not e["allday"]))
+    return events[:20]
+
+
+_geo: dict = {}
+
+
+def geoip_country(ip: str) -> str | None:
+    """Pays d'une IPv4 d'après la base DB-IP Lite embarquée dans l'image (aucune requête extérieure)."""
+    if not _geo:
+        import array, bisect, gzip, ipaddress  # noqa: F401
+        starts, ccs, seen = array.array("I"), [], {}
+        try:
+            with gzip.open(GEOIP_FILE, "rt") as f:
+                for line in f:
+                    a, b, cc = line.rstrip().split(",")[:3]
+                    if ":" in a:
+                        continue
+                    starts.append(int(ipaddress.IPv4Address(a)))
+                    ccs.append(seen.setdefault(cc, cc))
+        except OSError:
+            pass
+        _geo.update(starts=starts, ccs=ccs)
+    import bisect, ipaddress
+    try:
+        n = int(ipaddress.IPv4Address(ip))
+    except ValueError:
+        return None
+    if ipaddress.IPv4Address(ip).is_private:
+        return "LAN"
+    i = bisect.bisect_right(_geo["starts"], n) - 1
+    return _geo["ccs"][i] if i >= 0 else None
+
+
+def ban_countries() -> list:
+    ips = {b["ip"] for b in (state["loki"] or {}).get("bans", []) if b.get("ip")}
+    ips |= set(((state["host"] or {}).get("fail2ban_sshd") or {}).get("ips") or [])
+    ips |= {a["ip"] for a in (state["loki"] or {}).get("authelia_failures", []) if a.get("ip")}
+    counts: dict[str, int] = {}
+    for ip in ips:
+        cc = geoip_country(ip) or "??"
+        counts[cc] = counts.get(cc, 0) + 1
+    return sorted(({"cc": k, "n": v} for k, v in counts.items()), key=lambda x: -x["n"])
+
+
 # ---------------------------------------------------------------- boucle de rafraîchissement
 
 async def run_source(key: str, coro) -> None:
     try:
         result = await coro
+        if state.get(key) != result:
+            bump()
         state[key] = result
         state["sources"][key] = {"ok": True, "at": time.time()}
     except Exception as exc:  # une source en panne ne bloque pas les autres
         prev = state["sources"].get(key, {})
-        state["sources"][key] = {"ok": False, "at": prev.get("at"), "error": type(exc).__name__}
+        err = "non configuré" if str(exc) == "non configuré" else type(exc).__name__
+        state["sources"][key] = {"ok": False, "at": prev.get("at"), "error": err}
 
 
 async def _sync(fn):
     return await asyncio.to_thread(fn)
 
 
+_last_run: dict[str, float] = {}
+
+
+def due(key: str, every: float) -> bool:
+    now = time.time()
+    if now - _last_run.get(key, 0) >= every:
+        _last_run[key] = now
+        return True
+    return False
+
+
+def bump() -> None:
+    _version["n"] += 1
+
+
 async def refresher() -> None:
-    tick = 0
     async with httpx.AsyncClient(timeout=6.0) as c, pve_client() as pc:
         while True:
             cfg = load_config()
             mounts = [d["mount"] for d in cfg.get("disks", [])]
-            jobs = [run_source("docker", fetch_docker(c)), run_source("metrics", fetch_metrics(c, mounts)),
-                    run_source("host", _sync(read_host_status))]
-            if tick % 3 == 0:  # toutes les minutes
-                jobs += [run_source("proxmox", fetch_proxmox(pc, with_snapshots=tick % 15 == 0)),
-                         run_source("loki", fetch_loki(c)), run_source("events", fetch_docker_events(c))]
-            if tick % 15 == 0:  # toutes les 5 minutes
+            jobs = [run_source("docker", fetch_docker(c))]  # toutes les 5 s : l'écran suit presque en direct
+            if due("metrics", 20):
+                jobs += [run_source("metrics", fetch_metrics(c, mounts)), run_source("host", _sync(read_host_status))]
+            if due("minute", 60):
+                jobs += [run_source("proxmox", fetch_proxmox(pc, with_snapshots=due("snapshots", 300))),
+                         run_source("loki", fetch_loki(c)), run_source("events", fetch_docker_events(c)),
+                         run_source("opnsense", fetch_opnsense(c))]
+            if due("five", 300):
                 jobs += [run_source("arcane", fetch_arcane(c)), run_source("carriere", fetch_carriere(c)),
-                         run_source("trend", fetch_trend(c, mounts))]
-            if tick % 180 == 0:  # toutes les heures
-                jobs.append(run_source("certs", _sync(fetch_certs)))
+                         run_source("trend", fetch_trend(c, mounts)), run_source("spark", fetch_spark(c)),
+                         run_source("calendar", fetch_calendar(c))]
+            if due("hour", 3600):
+                jobs += [run_source("certs", _sync(fetch_certs)), run_source("smart", fetch_smart(pc))]
             await asyncio.gather(*jobs)
             try:
-                st = state["proxmox"].get("storage", {}).get("hdd-4to")
-                if st and st.get("used") is not None:
-                    await asyncio.to_thread(sample, "hdd-4to", float(st["used"]))
-                await asyncio.to_thread(write_summary_file)
+                if due("sample", 60):
+                    st = state["proxmox"].get("storage", {}).get("hdd-4to")
+                    if st and st.get("used") is not None:
+                        await asyncio.to_thread(sample, "hdd-4to", float(st["used"]))
+                    await asyncio.to_thread(write_summary_file)
             except Exception:
                 pass
             state["updated"] = time.time()
-            tick += 1
-            await asyncio.sleep(20)
+            await asyncio.sleep(5)
 
 
 @asynccontextmanager
@@ -375,6 +599,27 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                               "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+                               "base-uri 'none'; form-action 'self'",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for k, v in SECURITY_HEADERS.items():
+        response.headers.setdefault(k, v)
+    if request.url.path.startswith("/static/"):
+        # le navigateur revalide à chaque chargement (ETag) : jamais de vieux app.js avec une nouvelle page
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 # ---------------------------------------------------------------- calculs
@@ -417,6 +662,8 @@ def allowed_actions(svc: dict, status: str) -> list[str]:
     a = state["arcane"].get("containers", {}).get(name)
     if a and a["update"]:
         acts.append("update")
+    if name in ((state["host"] or {}).get("rollback") or {}):
+        acts.append("rollback")
     return acts
 
 
@@ -531,7 +778,9 @@ def write_summary_file() -> None:
 NORMAL_EXIT = {"0", "143"}  # arrêt propre ou demandé (SIGTERM)
 
 ACTION_LABELS = {"restart": "Redémarrage de", "start": "Démarrage de", "stop": "Arrêt de",
-                 "update": "Mise à jour de", "backup-now": "Sauvegarde", "snapshot": "Snapshot de"}
+                 "update": "Mise à jour de", "backup-now": "Sauvegarde", "snapshot": "Snapshot de",
+                 "rollback": "Retour à la version précédente de", "update-all": "Mises à jour groupées :",
+                 "maintenance": "Mode maintenance :", "carriere-scan": "Scan"}
 
 
 def build_state(user: str | None = None) -> dict:
@@ -578,8 +827,29 @@ def build_state(user: str | None = None) -> dict:
             "ssh_failures": (state["loki"] or {}).get("ssh_failures"),
             "authelia_failures": (state["loki"] or {}).get("authelia_failures", [])[:20],
             "fail2ban": (state["host"] or {}).get("fail2ban_sshd"),
+            "countries": ban_countries(),
         },
+        "uptime": uptime_view(), "adguard": (state["host"] or {}).get("adguard"),
+        "smart": state["smart"], "network": state["opnsense"], "calendar": state["calendar"],
+        "spark": state["spark"], "bulk": state["bulk"],
+        "maintenance": (state["host"] or {}).get("maintenance"),
+        "scan_running": (((state["host"] or {}).get("jobs") or {}).get("carriere_scan") or {}).get("active") == "active",
+        "rollback": (state["host"] or {}).get("rollback") or {},
     }
+
+
+def uptime_view() -> dict:
+    """Disponibilité sur 7 jours par service, d'après Uptime Kuma (noms rapprochés de la configuration)."""
+    k = (state["host"] or {}).get("kuma")
+    if not isinstance(k, list):
+        return {}
+    out = {}
+    for m in k:
+        for svc in all_services():
+            n = m["name"].lower()
+            if n == svc["name"].lower() or n.replace("radar stages ", "radar ") == svc["name"].lower():
+                out[slug(svc["name"])] = m
+    return out
 
 
 def group_logins(rows: list) -> list:
@@ -601,12 +871,54 @@ def who(request: Request) -> str:
 
 # ---------------------------------------------------------------- routes de lecture
 
-@app.get("/api/state")
-def api_state(request: Request) -> JSONResponse:
+def full_state(request: Request) -> dict:
     s = build_state(request.headers.get("remote-name") or request.headers.get("remote-user"))
     s["events"] = events_view()
     s["summary"] = night_summary(s["counts"])
-    return JSONResponse(s, headers={"Cache-Control": "no-store"})
+    s["version"] = _version["n"]
+    return s
+
+
+@app.get("/api/state")
+def api_state(request: Request) -> JSONResponse:
+    return JSONResponse(full_state(request), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/stream")
+async def api_stream(request: Request) -> StreamingResponse:
+    """Flux temps réel (Server-Sent Events) : l'état est poussé dès qu'il change."""
+    async def gen():
+        seen, idle = -1, 0
+        while not await request.is_disconnected():
+            if _version["n"] != seen:
+                seen = _version["n"]
+                data = await asyncio.to_thread(full_state, request)
+                yield f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+                idle = 0
+            elif idle >= 15:
+                yield ": ping\n\n"
+                idle = 0
+            await asyncio.sleep(1)
+            idle += 1
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@app.get("/api/releasenotes/{service_id}")
+async def api_releasenotes(service_id: str) -> JSONResponse:
+    svc = next((s for s in all_services() if slug(s["name"]) == service_id), None)
+    a = svc and state["arcane"].get("containers", {}).get(svc.get("container") or "")
+    if not a:
+        raise HTTPException(404, "service inconnu")
+    async with httpx.AsyncClient(timeout=15.0) as c:
+        r = await c.get(f"{ARCANE_URL}/api/agents/0/images/updates/releasenotes",
+                        params={"imageRef": a["image"]}, headers={"X-Api-Key": ARCANE_KEY})
+    if r.status_code >= 400:
+        raise HTTPException(502, "notes de version indisponibles")
+    d = r.json().get("data") or {}
+    return JSONResponse({"status": d.get("status"), "title": d.get("releaseName") or d.get("version") or "",
+                         "version": d.get("version"), "url": d.get("releaseUrl") or d.get("sourceUrl"),
+                         "published": d.get("publishedAt"), "body": str(d.get("notes") or "")[:6000]})
 
 
 @app.get("/api/logs/{service_id}")
@@ -649,12 +961,17 @@ async def api_actions(request: Request) -> JSONResponse:
         raise HTTPException(400, "confirmation manquante")
     action, target = str(body.get("action", "")), str(body.get("target", ""))
     user = who(request)
+    now = time.time()
+    hits = [t for t in _rate.get(user, []) if now - t < 60]
+    if len(hits) >= 10:
+        raise HTTPException(429, "trop d'actions en une minute, patiente un peu")
+    _rate[user] = hits + [now]
     key = f"{action}:{target}"
     if key in _locks:
         raise HTTPException(409, "action déjà en cours sur cette cible")
     _locks.add(key)
     try:
-        ok, msg, label = await run_action(action, target)
+        ok, msg, label = await run_action(action, target, user)
     except HTTPException:
         raise
     except Exception as exc:
@@ -662,10 +979,11 @@ async def api_actions(request: Request) -> JSONResponse:
     finally:
         _locks.discard(key)
     journal(user, action, label, msg, ok)
+    bump()
     return JSONResponse({"ok": ok, "message": msg}, status_code=200 if ok else 502)
 
 
-async def run_action(action: str, target: str) -> tuple[bool, str, str]:
+async def run_action(action: str, target: str, user: str = "inconnu") -> tuple[bool, str, str]:
     if action in ("restart", "start", "stop", "update"):
         svc = next((s for s in all_services() if slug(s["name"]) == target), None)
         if not svc:
@@ -688,6 +1006,7 @@ async def run_action(action: str, target: str) -> tuple[bool, str, str]:
             asyncio.create_task(refresh_arcane_later())
         async with httpx.AsyncClient(timeout=6.0) as c2:  # l'écran reflète l'action tout de suite
             await run_source("docker", fetch_docker(c2))
+        bump()
         msgs = {"restart": "redémarré", "start": "démarré", "stop": "arrêté", "update": "mise à jour lancée"}
         return ok, msgs[action] if ok else f"échec ({r.status_code})", svc["name"]
 
@@ -710,7 +1029,78 @@ async def run_action(action: str, target: str) -> tuple[bool, str, str]:
         ok = r.status_code < 300
         return ok, (f"snapshot {name} lancé" if ok else f"échec ({r.status_code})"), f"{guest['name']} ({guest['vmid']})"
 
+    if action == "rollback":
+        svc = next((s for s in all_services() if slug(s["name"]) == target), None)
+        if not svc:
+            raise HTTPException(404, "service inconnu")
+        st, _ = service_status(svc)
+        if "rollback" not in allowed_actions(svc, st):
+            raise HTTPException(403, "aucune version précédente connue pour ce service")
+        (HOST_REQUESTS / f"rollback--{svc['container']}").write_text(str(time.time()))
+        return True, "demandé au serveur (environ 1 min)", svc["name"]
+
+    if action == "maintenance":
+        if target not in ("1h", "3h", "off"):
+            raise HTTPException(400, "durée inconnue")
+        (HOST_REQUESTS / f"maintenance-{target}").write_text(str(time.time()))
+        return True, "terminé" if target == "off" else f"activé pour {target[:-1]} h", "alertes"
+
+    if action == "carriere-scan":
+        if (((state["host"] or {}).get("jobs") or {}).get("carriere_scan") or {}).get("active") == "active":
+            return False, "un scan est déjà en cours", "Career Radar"
+        (HOST_REQUESTS / "carriere-scan").write_text(str(time.time()))
+        return True, "lancé, résultats sur Discord", "Career Radar"
+
+    if action == "update-all":
+        if state["bulk"] and state["bulk"].get("running"):
+            return False, "déjà en cours", "toutes les images"
+        todo = []
+        for svc in all_services():
+            st, _ = service_status(svc)
+            if "update" in allowed_actions(svc, st):
+                todo.append(svc)
+        if not todo:
+            return False, "rien à mettre à jour", "toutes les images"
+        state["bulk"] = {"running": True, "total": len(todo), "done": [], "current": None, "failed": None,
+                         "started": time.time()}
+        asyncio.create_task(bulk_update(todo, user))
+        return True, f"{len(todo)} service(s), un par un", "toutes les images"
+
     raise HTTPException(400, "action inconnue")
+
+
+async def bulk_update(todo: list[dict], user: str) -> None:
+    """Met à jour les services un par un ; s'arrête au premier qui ne revient pas en ligne."""
+    h = {"X-Api-Key": ARCANE_KEY}
+    b = state["bulk"]
+    try:
+        async with httpx.AsyncClient(timeout=600.0) as c:
+            for svc in todo:
+                b["current"] = svc["name"]
+                bump()
+                cid = state["arcane"].get("containers", {}).get(svc["container"], {}).get("id")
+                ok = False
+                if cid:
+                    r = await c.post(f"{ARCANE_URL}/api/agents/0/containers/{cid}/update", headers=h)
+                    ok = r.status_code < 300
+                if ok:
+                    for _ in range(18):  # jusqu'à 90 s pour revenir en ligne
+                        await asyncio.sleep(5)
+                        await run_source("docker", fetch_docker(c))
+                        st, _ = service_status(svc)
+                        if st == "ok":
+                            break
+                    ok = service_status(svc)[0] == "ok"
+                journal(user, "update", svc["name"], "mis à jour" if ok else "échec, mises à jour groupées arrêtées", ok)
+                if not ok:
+                    b["failed"] = svc["name"]
+                    break
+                b["done"].append(svc["name"])
+                bump()
+            await run_source("arcane", fetch_arcane(c))
+    finally:
+        b["running"], b["current"], b["ended"] = False, None, time.time()
+        bump()
 
 
 async def refresh_arcane_later() -> None:

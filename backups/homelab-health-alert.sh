@@ -30,6 +30,15 @@ print(json.dumps({
 PY
 }
 
+in_maintenance() {
+    python3 -c 'import json, sys, time
+try:
+    d = json.load(open("/var/lib/homelab-dashboard/status/maintenance.json"))
+    sys.exit(0 if d.get("until", 0) > time.time() else 1)
+except Exception:
+    sys.exit(1)' 2>/dev/null
+}
+
 run_security_scan() {
     local dryrun="${1:-0}"
     local alerts_json
@@ -191,6 +200,10 @@ PY
         title="$(printf '%s\n' "$parsed" | sed -n '3p')"
         details_b64="$(printf '%s\n' "$parsed" | sed -n '4p')"
         details="$(python3 -c 'import base64, sys; print(base64.b64decode(sys.argv[1]).decode(), end="")' "$details_b64")"
+        # Mode maintenance du tableau de bord : on garde les alertes de sécurité, on tait les pannes attendues.
+        if in_maintenance && [ "$rule_id" != "ssh_auth_failures" ]; then
+            continue
+        fi
         if send_alert "$severity" "$title" "$details"; then
             sent_ids+=("$rule_id")
         fi

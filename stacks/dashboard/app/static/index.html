@@ -8,9 +8,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Homelab">
 <link rel="manifest" href="/static/manifest.json">
-<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/static/icon.svg">
-<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" id="favicon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/app.css?v=20261212b">
+<script src="/static/theme.js?v=20261212b"></script>
 <title>Homelab</title>
 </head>
 <body>
@@ -23,9 +24,12 @@
     <nav class="tabs" aria-label="Vues">
       <a href="#/" data-v="home">Accueil</a><a href="#/machines" data-v="machines">Machines</a><a href="#/securite" data-v="securite">Sécurité</a><a href="#/journal" data-v="journal">Journal</a>
     </nav>
-    <label class="search"><span aria-hidden="true">⌕</span>
-      <input id="q" type="search" placeholder="Rechercher un service…" autocomplete="off" aria-label="Rechercher un service">
-      <kbd>⌘K</kbd></label>
+    <div class="hdr-r">
+      <label class="search"><span aria-hidden="true">⌕</span>
+        <input id="q" type="search" placeholder="Rechercher un service…" autocomplete="off" aria-label="Rechercher un service">
+        <kbd>⌘K</kbd></label>
+      <button class="iconbtn" id="theme" title="Thème : automatique" aria-label="Changer de thème">◐</button>
+    </div>
   </header>
 
   <section class="banner" id="banner" aria-live="polite">
@@ -37,20 +41,24 @@
   <main id="view-home" class="view">
     <section class="kpis">
       <div class="kpi k1"><div class="l">Services</div><div class="v" id="k-svc">–</div><div class="d" id="k-svc-d"></div></div>
-      <div class="kpi k2"><div class="l">Processeur</div><div class="v" id="k-cpu">–</div><div class="d" id="k-cpu-d"></div><div class="bar"><i id="k-cpu-b"></i></div></div>
-      <div class="kpi k3"><div class="l">Mémoire</div><div class="v" id="k-mem">–</div><div class="d" id="k-mem-d"></div><div class="bar"><i id="k-mem-b"></i></div></div>
+      <div class="kpi k2"><div class="l">Processeur</div><div class="v" id="k-cpu">–</div><div class="d" id="k-cpu-d"></div><svg class="spark" id="k-cpu-s" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+      <div class="kpi k3"><div class="l">Mémoire</div><div class="v" id="k-mem">–</div><div class="d" id="k-mem-d"></div><svg class="spark" id="k-mem-s" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"></svg></div>
       <div class="kpi k4"><div class="l">Disque 4 To</div><div class="v" id="k-data">–</div><div class="d" id="k-data-d"></div><div class="bar"><i id="k-data-b"></i></div></div>
     </section>
     <div class="cols">
       <div class="main">
         <section class="card summary" id="summary-card"><h2>Résumé de la nuit</h2><ul id="summary"></ul></section>
+        <section class="card" id="fav-card" hidden><h2>Favoris</h2><div class="svcs" id="favs"></div></section>
         <section class="card" aria-label="Services"><div id="groups"></div><p class="empty" id="noresult" hidden>Aucun service ne correspond.</p></section>
       </div>
       <aside class="side">
+        <section class="card" id="agenda-card" hidden><h2>Agenda</h2><div id="agenda"></div></section>
         <section class="card"><h2>Sauvegardes</h2><div id="backups"></div>
           <button class="btn" data-act="backup-now" data-target="age" data-label="Lancer une sauvegarde chiffrée maintenant ?">Sauvegarder maintenant</button></section>
-        <section class="card"><h2>Disques</h2><div id="disks"></div><div class="foot" id="uptime"></div></section>
         <section class="card"><h2>Mises à jour</h2><div id="updates"></div></section>
+        <section class="card"><h2>Career Radar</h2><div id="carriere"></div></section>
+        <section class="card"><h2>Mode maintenance</h2><div id="maint"></div></section>
+        <section class="card"><h2>Disques</h2><div id="disks"></div><div class="foot" id="uptime"></div></section>
         <section class="card"><h2>Dernières 24 h</h2><ul class="events" id="events"></ul></section>
       </aside>
     </div>
@@ -65,10 +73,14 @@
     <p id="confirm-text"></p>
     <div class="dlg-btns"><button value="no" class="btn ghost">Annuler</button><button value="yes" class="btn danger" id="confirm-yes">Confirmer</button></div>
   </form></dialog>
+  <dialog id="notes"><form method="dialog">
+    <h3 id="notes-title"></h3><div class="notes-body" id="notes-body"></div>
+    <div class="dlg-btns"><a class="btn ghost" id="notes-link" target="_blank" rel="noopener" hidden>Voir en ligne</a><button value="ok" class="btn">Fermer</button></div>
+  </form></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
-
   <p class="note" id="sources"></p>
+  <p class="note keys">Raccourcis : <kbd>⌘K</kbd> ou <kbd>/</kbd> chercher · <kbd>A</kbd> accueil · <kbd>M</kbd> machines · <kbd>S</kbd> sécurité · <kbd>J</kbd> journal · <kbd>R</kbd> rafraîchir · <kbd>T</kbd> thème</p>
 </div>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=20261212b"></script>
 </body>
 </html>
