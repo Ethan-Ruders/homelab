@@ -50,8 +50,10 @@ for f in "$REQ_DIR"/*; do
       if systemctl is-active --quiet homelab-dashboard-carriere-scan.service; then
         msg="ignorée : scan déjà en cours"
       else
+        # n8n tourne déjà dans le conteneur : `n8n execute` doit prendre d'autres ports
+        # internes, sinon il échoue (« Task Broker's port 5679 is already in use »).
         systemd-run --unit=homelab-dashboard-carriere-scan --quiet --collect \
-          docker exec -u node n8n n8n execute --id hlCarriereRadar1
+          docker exec -u node -e N8N_RUNNERS_BROKER_PORT=5699 -e N8N_PORT=5698 n8n n8n execute --id hlCarriereRadar1
         msg="scan Career Radar lancé (résultats sur Discord)"
       fi ;;
     rollback--*)
