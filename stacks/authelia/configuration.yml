@@ -34,6 +34,15 @@ authentication_backend:
 access_control:
   default_policy: 'deny'
   rules:
+    # Abonnement agenda Career Radar : l'URL contient un jeton secret de 32 caractères
+    # vérifié par l'appli ; seul ce chemin exact échappe à Authelia.
+    - domain: 'carriere.homelab.lan'
+      resources:
+        - '^/ical/[A-Za-z0-9]{24,64}\.ics$'
+      methods:
+        - 'GET'
+        - 'HEAD'
+      policy: 'bypass'
     - domain:
         - 'arcane.homelab.lan'
         - 'dash.homelab.lan'
