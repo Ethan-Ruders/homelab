@@ -288,32 +288,23 @@ async def fetch_loki(c: httpx.AsyncClient) -> dict:
 
 
 async def fetch_carriere(c: httpx.AsyncClient) -> dict:
-    r = await c.get(f"{CARRIERE_URL}/api/offres", timeout=10)
+    """Résumé léger de Career Radar (/api/summary, mis en cache 60 s côté appli)."""
+    r = await c.get(f"{CARRIERE_URL}/api/summary", timeout=10)
     r.raise_for_status()
-    data = r.json()
-    rows = data if isinstance(data, list) else data.get("offres") or data.get("items") or []
-    since = datetime.now(TZ) - timedelta(hours=24)
-    new = 0
-    for o in rows:
-        v = o.get("created_at")
-        try:
-            if v and datetime.fromisoformat(str(v).replace("Z", "+00:00")) >= since:
-                new += 1
-        except ValueError:
-            pass
-    def recent(o, hours):
-        try:
-            return datetime.fromisoformat(str(o.get("created_at")).replace("Z", "+00:00")) >= datetime.now(TZ) - timedelta(hours=hours)
-        except ValueError:
-            return False
-    live = [o for o in rows if str(o.get("statut", "")) not in ("Ignorée", "Ignoré", "Expirée", "Expiré")
-            and o.get("score_ia") is not None]
-    pool = [o for o in live if recent(o, 24)] or [o for o in live if recent(o, 24 * 7)]
-    top = sorted(pool, key=lambda o: o.get("score_ia") or 0, reverse=True)[:3]
-    return {"new_24h": new, "total": len(rows), "top": [
-        {"titre": o.get("titre"), "entreprise": o.get("entreprise_nom"), "ville": o.get("ville"),
-         "score": o.get("score_ia"), "contrat": o.get("type_contrat"),
-         "url": o.get("url_directe") or o.get("url_carrieres")} for o in top]}
+    d = r.json()
+    return {
+        "new_24h": d.get("nouvelles_24h", 0),
+        "total": d.get("actives", 0),
+        "relances_dues": d.get("relances_dues", 0),
+        "entretiens": d.get("prochains_entretiens") or [],
+        "sources_en_panne": d.get("sources_en_panne") or [],
+        "top": [
+            {"titre": o.get("titre"), "entreprise": o.get("entreprise_nom"), "ville": o.get("ville"),
+             "score": o.get("score_ia"), "contrat": o.get("type_contrat"),
+             "url": f"https://carriere.homelab.lan/offres?offre={o.get('id')}"}
+            for o in (d.get("top") or [])[:3]
+        ],
+    }
 
 
 def fetch_certs() -> list:

@@ -3,7 +3,15 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Homelab Career Radar — Stages &amp; Alternance</title>
+  <title>Career Radar — Stages &amp; Alternance</title>
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Radar" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/static/icon-192.png" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/static/extra.css?v=2" />
   <style>
     :root {
       --bg: #0b1120;
@@ -319,7 +327,7 @@
   <div class="brand">
     <div>
       <h1>Homelab Career Radar</h1>
-      <span>1A Ingé · Stage Été 2027 (10–12 sem., 27 mai – mi-août) &amp; Alternance 2 ans (Sept. 2027) · Loperhet / Lannion / Caen</span>
+      <span id="brand-sub">1A Ingé · Stage Été 2027 (10–12 sem., 27 mai – mi-août) &amp; Alternance 2 ans (Sept. 2027) · Loperhet / Lannion / Rennes / Caen</span>
     </div>
   </div>
   <div class="tabs">
@@ -350,11 +358,22 @@
         <button class="dropdown-item" onclick="openSpontaneesView('caen')"><span>Caen</span><span class="badge b-lba" id="dd-spont-caen">0</span></button>
       </div>
     </div>
+    <button class="tab-btn" data-tab="pipeline">&#128203; Pipeline (<span id="tab-count-pipe">0</span>)</button>
     <button class="tab-btn" data-tab="entreprises">Entreprises (<span id="tab-count-ent">0</span>)</button>
+    <div class="nav-dropdown" id="dd-plus">
+      <button class="tab-btn" data-tab="sources">Plus <span id="tab-plus-alert"></span> &#9662;</button>
+      <div class="dropdown-menu">
+        <button class="dropdown-item" onclick="switchTab('sources'); CR.loadSources();"><span>&#128225; Sources</span><span class="badge b-zone" id="dd-sources-ko">–</span></button>
+        <button class="dropdown-item" onclick="switchTab('statistiques'); CR.loadStatistiques();"><span>&#128202; Statistiques</span></button>
+        <button class="dropdown-item" onclick="switchTab('reglages'); CR.loadReglages();"><span>&#9881;&#65039; Réglages &amp; profil</span></button>
+        <button class="dropdown-item" onclick="CR.showHelp()"><span>&#9000;&#65039; Raccourcis clavier</span><span class="badge b-zone">?</span></button>
+      </div>
+    </div>
   </div>
   <div class="nav-actions">
     <button class="btn btn-primary" id="btn-collect">Lancer collecte offres</button>
-    <a class="btn btn-success" href="/api/export.xlsx">Télécharger Excel (.xlsx)</a>
+    <a class="btn btn-success" href="/api/export.xlsx">Excel</a>
+    <a class="btn" href="/api/agenda.ics" title="Relances et entretiens au format agenda (.ics)">&#128197; Agenda</a>
   </div>
 </header>
 
@@ -559,6 +578,19 @@
   </section>
 
   <section id="panel-entreprises" class="panel">
+    <div class="subtabs" id="ent-subtabs">
+      <button class="subtab-btn active" data-zone="liste" onclick="CR.showEntView('liste')">Liste</button>
+      <button class="subtab-btn" data-zone="carte" onclick="CR.showEntView('carte')">&#128506;&#65039; Carte</button>
+    </div>
+    <div id="ent-map-wrap" style="display:none;">
+      <div class="filters">
+        <select id="f-map-zone"><option value="">Toutes zones</option><option value="loperhet">Loperhet / Brest</option><option value="lannion">Lannion</option><option value="rennes">Rennes</option><option value="caen">Caen</option></select>
+        <label class="muted"><input type="checkbox" id="f-map-spont" /> Seulement les cibles spontanées</label>
+        <span class="muted">Zones ombrées : isochrones IGN 20 min (foncé) et 30 min (clair). Clic sur un point = fiche.</span>
+      </div>
+      <div id="ent-map"></div>
+    </div>
+    <div id="ent-list-wrap">
     <div class="filters">
       <input type="search" id="f-ent-q" placeholder="Rechercher entreprise, ville, secteur, activité..." />
       <select id="f-ent-zone">
@@ -615,6 +647,49 @@
         <tbody id="ent-tbody"></tbody>
       </table>
     </div>
+    </div>
+  </section>
+
+  <section id="panel-pipeline" class="panel">
+    <div class="filters">
+      <input type="search" id="f-pipe-q" placeholder="Filtrer le pipeline..." />
+      <select id="f-pipe-contrat"><option value="">Stages &amp; alternances</option><option value="stage">Stages</option><option value="alternance">Alternances</option></select>
+      <label class="muted"><input type="checkbox" id="f-pipe-closed" /> Afficher refusées / acceptées</label>
+      <span class="muted">Glisse une carte d'une colonne à l'autre (ou change le statut sur téléphone). « Postulée » remplit la date de candidature, « Relancée » la date de relance.</span>
+    </div>
+    <div id="pipeline-board" class="kanban"></div>
+  </section>
+
+  <section id="panel-sources" class="panel">
+    <div class="filters">
+      <button class="btn btn-primary" id="btn-check-apis" onclick="CR.checkApisNow()">Tester toutes les API maintenant</button>
+      <span class="muted">État calculé sur les collectes des 30 derniers jours. Une source passe « en panne » après plusieurs échecs consécutifs (réglable) et déclenche une alerte Discord.</span>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Source</th><th>État</th><th>Dernière réussite</th><th>Récupérées 7 j / 30 j</th><th>Offres en base 7 j / 30 j / total</th><th>Dernière erreur</th></tr></thead>
+      <tbody id="sources-tbody"></tbody>
+    </table></div>
+    <div class="card" style="margin-top:14px;"><h3>Résultat du test direct</h3><div id="check-apis-box" class="muted">Pas encore lancé.</div></div>
+    <div class="card" style="margin-top:14px;"><h3>Mails &amp; saisies manuelles</h3><div id="sources-autres" class="muted"></div></div>
+  </section>
+
+  <section id="panel-statistiques" class="panel">
+    <div class="grid" id="stats-kpis"></div>
+    <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));">
+      <div class="card"><h3>Entonnoir</h3><div id="stats-funnel"></div></div>
+      <div class="card"><h3>Candidatures par semaine</h3><div id="stats-weeks"></div></div>
+    </div>
+    <div class="card"><h3>Par source</h3><div class="table-wrap" style="border:none;"><table>
+      <thead><tr><th>Source</th><th>Offres</th><th>Pertinentes (&ge;70)</th><th>Candidatures</th><th>Réponses</th><th>Taux de réponse</th><th>Score moyen</th></tr></thead>
+      <tbody id="stats-sources"></tbody></table></div></div>
+    <div class="card" style="margin-top:14px;"><h3>Par taille d'entreprise</h3><div id="stats-tailles"></div></div>
+  </section>
+
+  <section id="panel-reglages" class="panel">
+    <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));">
+      <div class="card" id="reglages-form"></div>
+      <div class="card" id="profil-form"></div>
+    </div>
   </section>
 </main>
 
@@ -660,7 +735,9 @@ async function api(url, opts = {}) {
   });
   if (!res.ok) {
     const txt = await res.text();
-    throw new Error(`HTTP ${res.status}: ${txt.slice(0, 200)}`);
+    let detail = txt;
+    try { const j = JSON.parse(txt); detail = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch (e) {}
+    throw new Error(`HTTP ${res.status} : ${String(detail).slice(0, 200)}`);
   }
   return res.json();
 }
@@ -768,7 +845,8 @@ async function loadStats() {
   } else {
     document.getElementById("relances-box").innerHTML = st.relances.map(r => `
       <div style="padding:6px 0; border-bottom:1px solid var(--border);">
-        <strong>[${esc(r.entite_type)}] ${esc(r.nom)}</strong> — ${esc(r.detail)} <span class="muted">(${esc(r.zone)}, action ${esc(r.date_action)})</span>
+        <strong>[${esc(r.entite_type)}] ${esc(r.nom)}</strong> — ${esc(r.detail)} <span class="muted">(${esc(r.zone)}, candidature ${esc(r.date_action)}, relance prévue ${esc(r.relance_le || "")})</span>
+        ${r.entite_type === "offre" ? `<button class="btn" style="padding:3px 8px;margin-left:6px;" onclick="CR.openRelance(${r.id})">Texte de relance</button>` : ""}
       </div>
     `).join("");
   }
@@ -785,7 +863,8 @@ function renderStageTimingBadges(o) {
   const dmax = o.duree_semaines_max ?? dmin;
   let durBadge = `<span class="badge b-zone">⏱ Durée N/C</span>`;
   if (dmin !== null && dmin !== undefined) {
-    const durOk = dmin <= 12 && dmax >= 10;
+    const SW = (window.CR && CR.settings) || {};
+    const durOk = dmin <= (SW.stage_duree_max || 12) && dmax >= (SW.stage_duree_min || 10);
     const durTxt = dmin === dmax ? `${dmin} sem.` : `${dmin}–${dmax} sem.`;
     durBadge = `<span class="badge ${durOk ? "b-fit-ok" : "b-fit-ko"}">⏱ ${esc(durTxt)}</span>`;
   }
@@ -794,14 +873,15 @@ function renderStageTimingBadges(o) {
     const [y, m, d] = o.date_debut_stage.split("-").map(Number);
     const startDate = new Date(Date.UTC(y, m - 1, d));
     const impliedEndIso = new Date(startDate.getTime() + (dmin || 10) * 7 * 86400000).toISOString().slice(0, 10);
-    const dtOk = o.date_debut_stage >= "2027-05-27" && impliedEndIso <= "2027-08-20";
+    const W = (window.CR && CR.settings) || {};
+    const dtOk = o.date_debut_stage >= (W.stage_debut_min || "2027-05-27") && impliedEndIso <= (W.stage_fin_max || "2027-08-20");
     const dd = String(d).padStart(2, "0");
     const mm = String(m).padStart(2, "0");
     dateBadge = `<span class="badge ${dtOk ? "b-fit-ok" : "b-fit-ko"}">📅 dès ${dd}/${mm}/${y}</span>`;
   }
   let endBadge = "";
   if (o.date_fin_stage) {
-    const endOk = o.date_fin_stage <= "2027-08-20";
+    const endOk = o.date_fin_stage <= (((window.CR && CR.settings) || {}).stage_fin_max || "2027-08-20");
     const [ey, em, ed] = o.date_fin_stage.split("-");
     endBadge = `<span class="badge ${endOk ? "b-fit-ok" : "b-fit-ko"}">🏁 fin ${esc(ed)}/${esc(em)}/${esc(ey)}</span>`;
   }
@@ -811,13 +891,13 @@ function renderStageTimingBadges(o) {
 function renderOfferRow(o) {
   const starred = Boolean(o.is_starred);
   return `
-    <tr>
+    <tr data-offer-id="${o.id}">
       <td>
         <button class="star-btn ${starred ? 'starred' : ''}" title="${starred ? 'Retirer de ma sélection' : 'Pointer / Ajouter à ma sélection'}" onclick="toggleOfferStar(${o.id}, ${!starred})">
           ${starred ? '&#9733;' : '&#9734;'}
         </button>
       </td>
-      <td>${scoreBadge(o.score_ia)}<div class="muted" style="margin-top:4px;">${esc(o.domaine_ia || o.source)}</div></td>
+      <td>${scoreBadge(o.score_ia)}<div class="muted" style="margin-top:4px;">${esc(o.domaine_ia || o.source)}</div>${window.CR ? CR.feedbackButtons(o) : ""}</td>
       <td>
         <span class="badge ${o.type_contrat === 'stage' ? 'b-stage' : 'b-alt'}">${o.type_contrat === 'stage' ? 'STAGE ÉTÉ' : 'ALTERNANCE'}</span>
         <div style="margin-top:5px;">${ageBadge(o)}</div>
@@ -848,6 +928,8 @@ function renderOfferRow(o) {
         <div class="row-actions">
           <a class="btn" href="${safeUrl(o.url_directe)}" target="_blank" rel="noopener noreferrer">Ouvrir ↗</a>
           <button class="btn" onclick="openOfferDrawer(${o.id})">Fiche</button>
+          ${(o.urls_alternatives || []).length ? `<span class="badge b-zone" title="${esc((o.urls_alternatives || []).map(a => a.source).join(', '))}">+${o.urls_alternatives.length} source(s)</span>` : ""}
+          ${o.nb_lettres ? `<span class="badge b-alt" title="Lettre(s) de motivation">&#9993;&#65039; ${o.nb_lettres}</span>` : ""}
         </div>
       </td>
     </tr>
@@ -986,11 +1068,11 @@ async function loadEntreprises() {
 }
 
 function findOfferById(id) {
-  return offersCache.find(x => x.id === id) || starredCache.find(x => x.id === id);
+  return offersCache.find(x => x.id === id) || starredCache.find(x => x.id === id) || (window.CR ? CR.findExtraOffer(id) : null);
 }
 
 function findCompanyById(id) {
-  return companiesCache.find(x => x.id === id) || spontaneesCache.find(x => x.id === id);
+  return companiesCache.find(x => x.id === id) || spontaneesCache.find(x => x.id === id) || (window.CR ? CR.findExtraCompany(id) : null);
 }
 
 async function toggleCompanySpont(id, spontanee_recommandee) {
@@ -1071,6 +1153,7 @@ function openOfferDrawer(id) {
     <div class="field"><label>Description brute de l'offre</label><div class="raw-box">${esc(o.description || "Aucune description disponible.")}</div></div>
   `;
   document.getElementById("drawer-bg").classList.add("open");
+  if (window.CR) CR.extendOfferDrawer(o);
 }
 
 async function saveOfferDrawer(id) {
@@ -1084,6 +1167,8 @@ async function saveOfferDrawer(id) {
     contact_info: document.getElementById("d-o-contact").value,
     notes: document.getElementById("d-o-notes").value,
   };
+  const entEl = document.getElementById("d-o-entretien");
+  if (entEl) payload.date_entretien = entEl.value ? new Date(entEl.value).toISOString() : null;
   const dminEl = document.getElementById("d-o-dmin");
   if (dminEl) {
     const dmaxEl = document.getElementById("d-o-dmax");
@@ -1127,6 +1212,7 @@ function openCompanyDrawer(id) {
     <div style="margin-top:14px;"><button class="btn btn-primary" onclick="saveCompanyDrawer(${e.id})">Enregistrer</button></div>
   `;
   document.getElementById("drawer-bg").classList.add("open");
+  if (window.CR) CR.extendCompanyDrawer(e);
 }
 
 async function saveCompanyDrawer(id) {
@@ -1146,6 +1232,8 @@ async function saveCompanyDrawer(id) {
     url_carrieres: document.getElementById("d-e-car").value,
     notes: document.getElementById("d-e-notes").value,
   };
+  const entElC = document.getElementById("d-e-entretien");
+  if (entElC) payload.date_entretien = entElC.value ? new Date(entElC.value).toISOString() : null;
   if (spontChecked && existing && (existing.spontanee_score === null || existing.spontanee_score === undefined)) {
     payload.spontanee_score = 90;
   }
@@ -1277,6 +1365,10 @@ function switchTab(tabName, customPath = null) {
       : tabName === "offres" ? "/offres"
       : tabName === "spontanees" ? "/spontanees"
       : tabName === "entreprises" ? "/entreprises"
+      : tabName === "pipeline" ? "/pipeline"
+      : tabName === "sources" ? "/sources"
+      : tabName === "statistiques" ? "/statistiques"
+      : tabName === "reglages" ? "/reglages"
       : "/"
   );
   if (window.location.pathname !== nextPath) {
@@ -1333,6 +1425,13 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
     } else if (btn.dataset.tab === "spontanees") {
       openSpontaneesView(currentSpontZone);
       if (dd && window.matchMedia("(hover: none)").matches) dd.classList.toggle("open");
+    } else if (btn.dataset.tab === "sources") {
+      switchTab("sources");
+      if (window.CR) CR.loadSources();
+      if (dd && window.matchMedia("(hover: none)").matches) dd.classList.toggle("open");
+    } else if (btn.dataset.tab === "pipeline") {
+      switchTab("pipeline");
+      if (window.CR) CR.loadPipeline();
     } else {
       switchTab(btn.dataset.tab);
     }
@@ -1417,9 +1516,12 @@ if (p === "/offres/stages") {
   switchTab("spontanees", p);
 } else if (p === "/entreprises") {
   switchTab("entreprises", p);
+} else if (["/pipeline", "/sources", "/statistiques", "/reglages", "/entreprises/carte"].includes(p)) {
+  window.__CR_INITIAL_PATH = p;
 }
 
-Promise.all([loadStats(), loadOffres(), loadSelection(), loadSpontanees(), loadEntreprises()]).catch(err => showToast(err.message));
+window.__CR_BOOT = () => Promise.all([loadStats(), loadOffres(), loadSelection(), loadSpontanees(), loadEntreprises()]).catch(err => showToast(err.message));
 </script>
+<script src="/static/extra.js?v=2"></script>
 </body>
 </html>

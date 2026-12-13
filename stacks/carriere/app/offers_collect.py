@@ -243,6 +243,15 @@ STAGE_MIN_WEEKS_FLOOR = 10
 STAGE_MAX_WEEKS_CAP = 12
 STAGE_END_MAX_DATE = date(2027, 8, 20)
 
+
+def apply_runtime_settings(cfg: dict[str, Any]) -> None:
+    """Apply UI-editable stage window (table `reglages`) to the collector filters."""
+    global STAGE_MIN_WEEKS_FLOOR, STAGE_MAX_WEEKS_CAP, STAGE_END_MAX_DATE
+    STAGE_MIN_WEEKS_FLOOR = int(cfg.get("stage_duree_min", STAGE_MIN_WEEKS_FLOOR))
+    STAGE_MAX_WEEKS_CAP = int(cfg.get("stage_duree_max", STAGE_MAX_WEEKS_CAP))
+    if cfg.get("stage_fin_max"):
+        STAGE_END_MAX_DATE = date.fromisoformat(str(cfg["stage_fin_max"]))
+
 _DATE_EXPR_RE = (
     rf"(?:(debut|mi|fin)\s*(?:-|d'|de\s+|du\s+)?)?"
     rf"(?:(\d{{1,2}})(?:er)?\s+)?\b({_MONTHS_RE})\b(?:\s+(202[5-9]|2030))?"
@@ -669,9 +678,14 @@ def _upsert_offer(cur, item: dict[str, Any]) -> bool | None:
             if prefer_new
             else "description = COALESCE(NULLIF(description, ''), %(description)s),"
         )
+        alt = {"source": item["source"], "url": item.get("url_directe")}
         cur.execute(
             f"""
             UPDATE offres SET
+                urls_alternatives = CASE
+                    WHEN %(alt_url)s IS NULL OR url_directe = %(alt_url)s
+                         OR urls_alternatives @> %(alt_json)s::jsonb THEN urls_alternatives
+                    ELSE urls_alternatives || %(alt_json)s::jsonb END,
                 entreprise_id = COALESCE(entreprise_id, %(entreprise_id)s),
                 entreprise_resume = COALESCE(NULLIF(entreprise_resume, ''), %(entreprise_resume)s),
                 duree_semaines_min = COALESCE(duree_semaines_min, %(duree_semaines_min)s),
@@ -683,7 +697,7 @@ def _upsert_offer(cur, item: dict[str, Any]) -> bool | None:
                 updated_at = NOW()
             WHERE id = %(dup_id)s
             """,
-            {**item, "dup_id": dup["id"]},
+            {**item, "dup_id": dup["id"], "alt_url": alt["url"], "alt_json": json.dumps([alt])},
         )
         return False
 

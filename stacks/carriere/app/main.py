@@ -1,15 +1,16 @@
 """FastAPI backend for Homelab Career Radar (web CRM, Excel export, internal n8n hooks)."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 import hmac
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, field_validator
 from starlette.requests import Request
@@ -25,6 +26,9 @@ def _validate_http_url(v: str | None) -> str | None:
         raise ValueError("URL must use http:// or https://")
     return s
 
+from . import mail_ingest as _mail_ingest
+from . import offers_collect as _offers_collect
+from . import settings as reglages
 from .companies_sync import sync_all_companies
 from .db import db_cursor
 from .excel_export import build_workbook_bytes
@@ -42,7 +46,68 @@ DEFAULT_STAGE_END_MAX = date(2027, 8, 20)
 STAGE_EXPIRE_DAYS = 40
 ALTERNANCE_EXPIRE_DAYS = 60
 
-app = FastAPI(title="Homelab Career Radar", version="1.0.0")
+OFFER_STATUTS = (
+    "À voir", "À postuler", "Postulée", "Relancée", "Entretien", "En attente",
+    "Accepté", "Refusée", "Ignorée", "Expirée",
+)
+COMPANY_STATUTS = (
+    "Non contactée", "À contacter", "Contactée", "Relancée", "Entretien",
+    "En attente", "Refus", "Écartée",
+)
+OfferStatut = Literal[
+    "À voir", "À postuler", "Postulée", "Relancée", "Entretien", "En attente",
+    "Accepté", "Refusée", "Ignorée", "Expirée",
+]
+CompanyStatut = Literal[
+    "Non contactée", "À contacter", "Contactée", "Relancée", "Entretien",
+    "En attente", "Refus", "Écartée",
+]
+INACTIVE_SQL = "('Ignorée', 'Expirée')"
+
+app = FastAPI(title="Homelab Career Radar", version="2.0.0")
+app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
+
+
+def load_settings(cur) -> dict[str, Any]:
+    """Load UI settings and push them into module-level knobs used by collectors."""
+    global DEFAULT_STAGE_MIN_WEEKS, DEFAULT_STAGE_MAX_WEEKS, DEFAULT_STAGE_START_MIN, DEFAULT_STAGE_END_MAX
+    global STAGE_EXPIRE_DAYS, ALTERNANCE_EXPIRE_DAYS
+    cfg = reglages.load(cur)
+    (DEFAULT_STAGE_MIN_WEEKS, DEFAULT_STAGE_MAX_WEEKS,
+     DEFAULT_STAGE_START_MIN, DEFAULT_STAGE_END_MAX) = reglages.stage_window(cfg)
+    STAGE_EXPIRE_DAYS = int(cfg["expiration_stage_jours"])
+    ALTERNANCE_EXPIRE_DAYS = int(cfg["expiration_alternance_jours"])
+    _offers_collect.apply_runtime_settings(cfg)
+    _mail_ingest.SCORE_SEUIL_IGNORE = int(cfg["score_seuil_ignore"])
+    return cfg
+
+
+_UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+@app.middleware("http")
+async def guard_requests(request, call_next):
+    """Keep /api/internal/* off the reverse proxy and reject cross-site writes (CSRF)."""
+    path = request.url.path
+    host = (request.headers.get("host") or "").split(":")[0].lower()
+    proxied = bool(request.headers.get("x-forwarded-for") or request.headers.get("x-real-ip")) or host.endswith(".lan")
+    if path.startswith("/api/internal/") and proxied:
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    if request.method in _UNSAFE_METHODS and not path.startswith("/api/internal/"):
+        site = request.headers.get("sec-fetch-site")
+        origin = request.headers.get("origin")
+        fwd_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").lower()
+        if site and site not in ("same-origin", "none"):
+            return JSONResponse({"detail": "Requête inter-sites refusée"}, status_code=403)
+        if origin and origin != "null":
+            from urllib.parse import urlparse
+            if urlparse(origin).netloc.lower() != fwd_host:
+                return JSONResponse({"detail": "Origine refusée"}, status_code=403)
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    return response
 
 
 def require_internal_key(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> None:
@@ -64,7 +129,7 @@ class OfferCreate(BaseModel):
     url_directe: str = Field(..., min_length=4, max_length=1000)
     entreprise_resume: str | None = None
     description: str | None = None
-    statut: str = Field(default="À postuler")
+    statut: OfferStatut = "À postuler"
     date_candidature: date | None = None
     date_relance: date | None = None
     contact_info: str | None = None
@@ -75,7 +140,8 @@ class OfferCreate(BaseModel):
 
 
 class OfferPatch(BaseModel):
-    statut: str | None = None
+    statut: OfferStatut | None = None
+    date_entretien: str | None = None
     date_candidature: date | None = None
     date_relance: date | None = None
     contact_info: str | None = None
@@ -98,7 +164,7 @@ class CompanyCreate(BaseModel):
     description: str | None = None
     site_web: str | None = None
     url_carrieres: str | None = None
-    statut: str = Field(default="Non contactée")
+    statut: CompanyStatut = "Non contactée"
     priorite: int = Field(default=2, ge=1, le=3)
     spontanee_recommandee: bool = False
     spontanee_score: int | None = Field(default=None, ge=0, le=100)
@@ -113,7 +179,8 @@ class CompanyCreate(BaseModel):
 
 
 class CompanyPatch(BaseModel):
-    statut: str | None = None
+    statut: CompanyStatut | None = None
+    date_entretien: str | None = None
     contact_nom: str | None = None
     contact_email: str | None = None
     date_contact: date | None = None
@@ -136,6 +203,7 @@ class ScoreItem(BaseModel):
     domaine_ia: str | None = None
     resume_ia: str | None = None
     entreprise_resume: str | None = None
+    raison_score: str | None = None
     duree_semaines_min: int | None = Field(default=None, ge=1, le=60)
     duree_semaines_max: int | None = Field(default=None, ge=1, le=60)
     date_debut_stage: date | None = None
@@ -177,7 +245,8 @@ class IngestEmailOffersPayload(BaseModel):
 
 
 def _expire_stale_offers(cur) -> int:
-    """Mark stale unstarred offers as Expirée (stage >= 40d, alternance >= 60d)."""
+    """Mark stale unstarred offers as Expirée (délais réglables, 40 j / 60 j par défaut)."""
+    load_settings(cur)
     cur.execute(
         """
         UPDATE offres
@@ -206,11 +275,13 @@ def _fetch_pending_notifications(cur) -> list[dict[str, Any]]:
         FROM offres o
         LEFT JOIN entreprises e ON e.id = o.entreprise_id
         WHERE o.notified_at IS NULL
-          AND COALESCE(o.score_ia, 0) >= 55
-          AND o.statut NOT IN ('Ignorée', 'Ignoré', 'Refusée', 'Refusé', 'Expirée', 'Expiré')
+          AND COALESCE(o.score_ia, 0) >= %s
+          AND COALESCE(o.score_ia, 0) < %s
+          AND o.statut NOT IN ('Ignorée', 'Refusée', 'Expirée')
         ORDER BY o.score_ia DESC, o.date_publication DESC NULLS LAST, o.id ASC
         LIMIT 25
-        """
+        """,
+        (int(reglages.load(cur)["score_seuil_ignore"]), int(reglages.load(cur)["score_seuil_prioritaire"])),
     )
     rows = [dict(r) for r in cur.fetchall()]
     for r in rows:
@@ -283,6 +354,11 @@ def _stage_filter_clause(mode: str, alias: str = "o.") -> str:
 @app.get("/spontanees/rennes", response_class=HTMLResponse)
 @app.get("/spontanees/caen", response_class=HTMLResponse)
 @app.get("/entreprises", response_class=HTMLResponse)
+@app.get("/entreprises/carte", response_class=HTMLResponse)
+@app.get("/pipeline", response_class=HTMLResponse)
+@app.get("/sources", response_class=HTMLResponse)
+@app.get("/statistiques", response_class=HTMLResponse)
+@app.get("/reglages", response_class=HTMLResponse)
 def index(request: Request):
     return templates.TemplateResponse("index.html", {"request": request})
 
@@ -333,8 +409,9 @@ def get_stats():
         )
         entreprises_zone = [dict(r) for r in cur.fetchall()]
 
-        cur.execute("SELECT * FROM v_relances_a_faire LIMIT 50")
-        relances = _serialize_dates([dict(r) for r in cur.fetchall()])
+        from .extras import relances_dues
+
+        relances = relances_dues(cur)
 
         cur.execute(
             "SELECT COUNT(*)::int AS cnt FROM offres WHERE is_starred = TRUE AND statut NOT IN ('Ignorée', 'Ignoré', 'Expirée', 'Expiré')"
@@ -417,9 +494,17 @@ def list_offres(
     debut_min: date = Query(default=DEFAULT_STAGE_START_MIN),
     fin_max: date = Query(default=DEFAULT_STAGE_END_MAX),
     q: str | None = Query(default=None),
+    statuts: str | None = Query(default=None, description="Liste séparée par des virgules"),
+    entreprise_id: int | None = Query(default=None),
+    light: bool = Query(default=False, description="Sans description complète"),
+    limit: int = Query(default=500, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
 ):
     where = ["1=1"]
     params: list[Any] = []
+    if entreprise_id is not None:
+        where.append("o.entreprise_id = %s")
+        params.append(entreprise_id)
     if zone:
         where.append("o.zone = %s")
         params.append(zone)
@@ -431,28 +516,43 @@ def list_offres(
             where.append("o.type_contrat = 'stage'")
         where.append(_stage_filter_clause(stage_filter, "o."))
         params.extend([duree_max, duree_min, debut_min, fin_max, duree_min, fin_max])
-    if statut:
+    if statuts:
+        wanted = [x.strip() for x in statuts.split(",") if x.strip() in OFFER_STATUTS]
+        where.append("o.statut = ANY(%s)")
+        params.append(wanted)
+    elif statut:
         where.append("o.statut = %s")
         params.append(statut)
-    else:
-        where.append("o.statut NOT IN ('Ignorée', 'Ignoré', 'Expirée', 'Expiré')")
+    elif entreprise_id is None:
+        where.append(f"o.statut NOT IN {INACTIVE_SQL}")
     if score_min is not None:
         where.append("COALESCE(o.score_ia, 0) >= %s")
         params.append(score_min)
     if starred is True:
         where.append("o.is_starred = TRUE")
-    if q:
-        where.append("(o.titre ILIKE %s OR o.entreprise_nom ILIKE %s OR COALESCE(o.ville,'') ILIKE %s OR COALESCE(o.resume_ia,'') ILIKE %s)")
-        like = f"%{q.strip()}%"
-        params.extend([like, like, like, like])
+    if q and q.strip():
+        # Recherche sans accents : tous les mots doivent apparaître (titre, entreprise, ville, résumés, description).
+        hay = (
+            "f_unaccent(lower(o.titre || ' ' || o.entreprise_nom || ' ' || COALESCE(o.ville,'') || ' ' || "
+            "COALESCE(o.resume_ia,'') || ' ' || COALESCE(o.domaine_ia,'') || ' ' || COALESCE(o.description,'') || ' ' || "
+            "COALESCE(o.notes,'')))"
+        )
+        for word in q.strip().split()[:8]:
+            where.append(f"{hay} LIKE '%%' || f_unaccent(lower(%s)) || '%%'")
+            params.append(word)
 
+    desc_col = "LEFT(COALESCE(o.description, ''), 0) AS description" if light else "o.description"
+    params.extend([limit, offset])
     sql = f"""
         SELECT o.id, o.source, o.entreprise_id, o.entreprise_nom,
                COALESCE(NULLIF(o.entreprise_resume, ''), e.description, '') AS entreprise_resume,
                o.titre, o.type_contrat, o.duree_semaines_min, o.duree_semaines_max, o.date_debut_stage, o.date_fin_stage,
                o.zone, o.ville,
                COALESCE(o.trajet_tranche, e.trajet_tranche) AS trajet_tranche,
-               o.url_directe, o.description, o.date_publication,
+               o.url_directe, {desc_col}, o.date_publication,
+               o.raison_score, o.score_feedback, o.score_feedback_note, o.urls_alternatives,
+               o.date_entretien, o.statut_change_at,
+               (SELECT COUNT(*) FROM lettres l WHERE l.offre_id = o.id)::int AS nb_lettres,
                GREATEST(0, (CURRENT_DATE - COALESCE(o.date_publication, o.created_at::date)))::int AS age_jours,
                (CASE WHEN o.type_contrat = 'stage' THEN {STAGE_EXPIRE_DAYS} ELSE {ALTERNANCE_EXPIRE_DAYS} END)::int AS expire_apres_jours,
                (o.date_publication IS NOT NULL) AS has_date_pub,
@@ -464,9 +564,10 @@ def list_offres(
         LEFT JOIN entreprises e ON e.id = o.entreprise_id
         WHERE {' AND '.join(where)}
         ORDER BY COALESCE(o.score_ia, 50) DESC, o.date_publication DESC NULLS LAST, o.id DESC
-        LIMIT 500
+        LIMIT %s OFFSET %s
     """
     with db_cursor(commit=False) as cur:
+        load_settings(cur)
         cur.execute(sql, params)
         return _serialize_dates([dict(r) for r in cur.fetchall()])
 
@@ -544,9 +645,25 @@ def patch_offer(offer_id: int, payload: OfferPatch):
     updates = payload.model_dump(exclude_unset=True)
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
+    if "date_entretien" in updates and not updates["date_entretien"]:
+        updates["date_entretien"] = None
+    new_statut = updates.get("statut")
+    today = date.today()
+    if new_statut == "Postulée" and "date_candidature" not in updates:
+        updates["date_candidature_auto"] = today
+    if new_statut == "Relancée" and "date_relance" not in updates:
+        updates["date_relance"] = today
+    auto_cand = updates.pop("date_candidature_auto", None)
     sets = [f"{k} = %s" for k in updates]
+    vals_extra: list[Any] = []
+    if auto_cand:
+        sets.append("date_candidature = COALESCE(date_candidature, %s)")
+        vals_extra.append(auto_cand)
+    if new_statut:
+        sets.append("statut_change_at = CASE WHEN statut IS DISTINCT FROM %s THEN NOW() ELSE statut_change_at END")
+        vals_extra.append(new_statut)
     sets.append("updated_at = NOW()")
-    vals = list(updates.values()) + [offer_id]
+    vals = list(updates.values()) + vals_extra + [offer_id]
     with db_cursor() as cur:
         cur.execute(f"UPDATE offres SET {', '.join(sets)} WHERE id = %s RETURNING *", vals)
         row = cur.fetchone()
@@ -661,6 +778,10 @@ def patch_company(company_id: int, payload: CompanyPatch):
     updates = payload.model_dump(exclude_unset=True)
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
+    if "date_entretien" in updates and not updates["date_entretien"]:
+        updates["date_entretien"] = None
+    if updates.get("statut") == "Relancée" and "date_relance" not in updates:
+        updates["date_relance"] = date.today()
     sets = [f"{k} = %s" for k in updates]
     sets.append("updated_at = NOW()")
     vals = list(updates.values()) + [company_id]
@@ -704,10 +825,12 @@ def _run_collect_offers(trigger_type: str) -> dict[str, Any]:
         cid = cur.fetchone()["id"]
     try:
         with db_cursor() as cur:
+            load_settings(cur)
             summary = collect_all_offers(cur)
             summary["expired_auto"] = _expire_stale_offers(cur)
             unscored = _fetch_unscored_offers(cur, limit=25)
             pending = _fetch_pending_notifications(cur)
+            scoring_context = build_scoring_context(cur)
         with db_cursor() as cur:
             cur.execute(
                 "UPDATE collectes SET finished_at = NOW(), status = 'success', summary = %s::jsonb WHERE id = %s",
@@ -718,6 +841,7 @@ def _run_collect_offers(trigger_type: str) -> dict[str, Any]:
             "run_summary": summary,
             "unscored_offers": unscored,
             "pending_to_notify": pending,
+            "scoring_context": scoring_context,
         }
     except Exception as exc:
         with db_cursor() as cur:
@@ -765,6 +889,7 @@ def internal_collect_offers():
 def internal_apply_scores(payload: ApplyScoresPayload):
     updated = 0
     with db_cursor() as cur:
+        seuil = int(load_settings(cur)["score_seuil_ignore"])
         for item in payload.scores:
             cur.execute(
                 """
@@ -773,11 +898,12 @@ def internal_apply_scores(payload: ApplyScoresPayload):
                     domaine_ia = COALESCE(%s, domaine_ia),
                     resume_ia = COALESCE(%s, resume_ia),
                     entreprise_resume = COALESCE(NULLIF(%s, ''), entreprise_resume),
+                    raison_score = COALESCE(NULLIF(%s, ''), raison_score),
                     duree_semaines_min = COALESCE(duree_semaines_min, %s),
                     duree_semaines_max = COALESCE(duree_semaines_max, %s),
                     date_debut_stage = COALESCE(date_debut_stage, %s),
                     date_fin_stage = COALESCE(date_fin_stage, %s),
-                    statut = CASE WHEN %s < 55 AND statut = 'À voir' THEN 'Ignorée' ELSE statut END,
+                    statut = CASE WHEN %s < %s AND statut = 'À voir' THEN 'Ignorée' ELSE statut END,
                     updated_at = NOW()
                 WHERE id = %s
                 """,
@@ -786,11 +912,13 @@ def internal_apply_scores(payload: ApplyScoresPayload):
                     item.domaine_ia,
                     item.resume_ia,
                     item.entreprise_resume,
+                    item.raison_score,
                     item.duree_semaines_min,
                     item.duree_semaines_max,
                     item.date_debut_stage,
                     item.date_fin_stage,
                     item.score_ia,
+                    seuil,
                     item.id,
                 ),
             )
@@ -850,3 +978,8 @@ def internal_ingest_email_offers(payload: IngestEmailOffersPayload):
 def internal_check_apis():
     with db_cursor(commit=False) as cur:
         return run_api_health_checks(cur)
+
+
+from .extras import build_scoring_context, router as extras_router  # noqa: E402
+
+app.include_router(extras_router)

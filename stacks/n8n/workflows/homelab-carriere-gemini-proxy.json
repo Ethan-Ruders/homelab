@@ -1,0 +1,133 @@
+[
+  {
+    "id": "hlCarriereGemini1",
+    "name": "Homelab - Career Radar Proxy Gemini (lettres)",
+    "active": false,
+    "settings": {
+      "executionOrder": "v1",
+      "timezone": "Europe/Paris"
+    },
+    "nodes": [
+      {
+        "id": "78175fd6-1cd6-4db7-9b49-13776286fcfc",
+        "name": "Webhook Gemini",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.1,
+        "position": [
+          0,
+          0
+        ],
+        "webhookId": "carriere-gemini-webhook",
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "carriere-gemini",
+          "authentication": "headerAuth",
+          "responseMode": "responseNode",
+          "options": {}
+        },
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "hlCarriereApiKey01",
+            "name": "Homelab Carriere API Key"
+          }
+        }
+      },
+      {
+        "id": "5db9589b-8db1-419d-99d5-b3a82080190b",
+        "name": "Appeler Gemini",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          260,
+          0
+        ],
+        "onError": "continueErrorOutput",
+        "parameters": {
+          "method": "POST",
+          "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ ['gemini-3.8-flash','gemini-3.5-flash-lite'].includes($json.body.model) ? $json.body.model : 'gemini-3.8-flash' }}:generateContent",
+          "authentication": "genericCredentialType",
+          "genericAuthType": "httpHeaderAuth",
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify($json.body.body) }}",
+          "options": {
+            "timeout": 100000
+          }
+        },
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "hlGeminiApiKey01",
+            "name": "Veille Gemini API Key"
+          }
+        }
+      },
+      {
+        "id": "e4fc02d9-8329-4c09-8444-cbd899ec1133",
+        "name": "Répondre",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          520,
+          -80
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify($json) }}",
+          "options": {
+            "responseCode": 200
+          }
+        }
+      },
+      {
+        "id": "f64633a2-c252-4d88-9ac5-a529c1f4c8c7",
+        "name": "Répondre erreur",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          520,
+          100
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ error: ($json.error && ($json.error.message || $json.error)) || 'Gemini indisponible' }) }}",
+          "options": {
+            "responseCode": 502
+          }
+        }
+      }
+    ],
+    "connections": {
+      "Webhook Gemini": {
+        "main": [
+          [
+            {
+              "node": "Appeler Gemini",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Appeler Gemini": {
+        "main": [
+          [
+            {
+              "node": "Répondre",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Répondre erreur",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "pinData": {},
+    "tags": []
+  }
+]

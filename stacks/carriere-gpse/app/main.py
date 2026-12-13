@@ -28,7 +28,7 @@ def _validate_http_url(v: str | None) -> str | None:
 from .companies_sync import sync_all_companies
 from .db import db_cursor
 from .excel_export import build_workbook_bytes
-from .offers_collect import collect_all_offers, extract_stage_timing
+from .offers_collect import _sanitize_error, collect_all_offers, extract_stage_timing
 
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -551,7 +551,7 @@ def _run_collect_offers(trigger_type: str) -> dict[str, Any]:
         with db_cursor() as cur:
             cur.execute(
                 "UPDATE collectes SET finished_at = NOW(), status = 'error', summary = %s::jsonb WHERE id = %s",
-                (json.dumps({"error": str(exc)[:500]}), cid),
+                (json.dumps({"error": _sanitize_error(exc)}), cid),
             )
         raise
 
@@ -579,7 +579,7 @@ def internal_sync_companies(force: bool = Query(default=False)):
         with db_cursor() as cur:
             cur.execute(
                 "UPDATE collectes SET finished_at = NOW(), status = 'error', summary = %s::jsonb WHERE id = %s",
-                (json.dumps({"error": str(exc)[:500]}), cid),
+                (json.dumps({"error": _sanitize_error(exc)}), cid),
             )
         raise
 

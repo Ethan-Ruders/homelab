@@ -1,0 +1,234 @@
+[
+  {
+    "id": "hlCarriereNotif01",
+    "name": "Homelab - Career Radar Notifications (Discord)",
+    "active": false,
+    "settings": {
+      "executionOrder": "v1",
+      "timezone": "Europe/Paris"
+    },
+    "nodes": [
+      {
+        "id": "2b4e9c15-1789-4d80-a32b-5f151b2cf4eb",
+        "name": "Toutes les 15 minutes",
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "minutes",
+                "minutesInterval": 15
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "a06d846d-20c1-4595-af2d-b3d307102d94",
+        "name": "Déclenchement Manuel / CLI",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.1,
+        "position": [
+          0,
+          200
+        ],
+        "parameters": {
+          "inputSource": "passthrough"
+        }
+      },
+      {
+        "id": "47c69385-5c77-4329-8ea4-44c24142da85",
+        "name": "Lire Notifications",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          260,
+          0
+        ],
+        "parameters": {
+          "method": "GET",
+          "url": "http://homelab-carriere:8000/api/internal/notifications",
+          "authentication": "genericCredentialType",
+          "genericAuthType": "httpHeaderAuth",
+          "options": {
+            "timeout": 120000
+          }
+        },
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "hlCarriereApiKey01",
+            "name": "Homelab Carriere API Key"
+          }
+        }
+      },
+      {
+        "id": "46940a4b-d012-4958-a2cd-5e397b02e5eb",
+        "name": "Éclater messages",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          520,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "const data = $input.first()?.json || {};\nconst msgs = Array.isArray(data.messages) ? data.messages : [];\nconst channels = { career: '1574203998372626592', infra: '1579098470336438332' };\nreturn msgs.map((m) => ({ json: { queue_id: m.id, channel: channels[m.canal] || channels.infra, payload: m.payload } }));"
+        }
+      },
+      {
+        "id": "48025a7b-f816-4b95-a663-8f883725d63b",
+        "name": "Poster Discord",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          780,
+          0
+        ],
+        "onError": "continueRegularOutput",
+        "parameters": {
+          "method": "POST",
+          "url": "=https://discord.com/api/v10/channels/{{ $json.channel }}/messages",
+          "authentication": "predefinedCredentialType",
+          "nodeCredentialType": "discordBotApi",
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify($json.payload) }}",
+          "options": {
+            "timeout": 30000,
+            "batching": {
+              "batch": {
+                "batchSize": 1,
+                "batchInterval": 1200
+              }
+            }
+          }
+        },
+        "credentials": {
+          "discordBotApi": {
+            "id": "tyT57vWVjdJ9LpWt",
+            "name": "Discord Bot account"
+          }
+        }
+      },
+      {
+        "id": "5922c893-1356-4a0d-a4e0-732c82bc78c5",
+        "name": "Préparer ACK",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1040,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "const items = $input.all();\nconst ids = [];\nfor (let i = 0; i < items.length; i++) {\n  const ok = items[i].json && items[i].json.id && !items[i].json.error;\n  if (ok) ids.push($('Éclater messages').itemMatching(i).json.queue_id);\n}\nreturn [{ json: { ids } }];"
+        }
+      },
+      {
+        "id": "7e872f94-c177-4745-887d-a59b32f574f2",
+        "name": "Acquitter",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          1300,
+          0
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "http://homelab-carriere:8000/api/internal/notifications/ack",
+          "authentication": "genericCredentialType",
+          "genericAuthType": "httpHeaderAuth",
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ ids: $json.ids }) }}",
+          "options": {
+            "timeout": 30000
+          }
+        },
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "hlCarriereApiKey01",
+            "name": "Homelab Carriere API Key"
+          }
+        }
+      }
+    ],
+    "connections": {
+      "Toutes les 15 minutes": {
+        "main": [
+          [
+            {
+              "node": "Lire Notifications",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Déclenchement Manuel / CLI": {
+        "main": [
+          [
+            {
+              "node": "Lire Notifications",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Lire Notifications": {
+        "main": [
+          [
+            {
+              "node": "Éclater messages",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Éclater messages": {
+        "main": [
+          [
+            {
+              "node": "Poster Discord",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Poster Discord": {
+        "main": [
+          [
+            {
+              "node": "Préparer ACK",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Préparer ACK": {
+        "main": [
+          [
+            {
+              "node": "Acquitter",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "pinData": {},
+    "tags": []
+  }
+]

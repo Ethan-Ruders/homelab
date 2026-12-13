@@ -241,7 +241,10 @@ function renderCarriere(s) {
   const c = s.carriere || {};
   const top = c.top || [];
   $("carriere").innerHTML = (c.total == null ? '<p class="muted">Career Radar injoignable.</p>' :
-    `<p class="muted">${c.new_24h || 0} nouvelle(s) offre(s) en 24 h · ${c.total} au total.</p>` +
+    `<p class="muted">${c.new_24h || 0} nouvelle(s) offre(s) en 24 h · ${c.total} actives` +
+    `${c.relances_dues ? ` · <a href="https://carriere.homelab.lan/pipeline" target="_blank" rel="noopener">${c.relances_dues} relance(s) à faire</a>` : ""}` +
+    `${(c.sources_en_panne || []).length ? ` · <a href="https://carriere.homelab.lan/sources" target="_blank" rel="noopener">⚠️ ${c.sources_en_panne.length} source(s) en panne</a>` : ""}.</p>` +
+    (c.entretiens || []).map((e) => `<p class="muted">📅 Entretien ${esc(new Date(e.date_entretien).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))} — ${esc(e.entreprise_nom)}</p>`).join("") +
     top.map((o) => `<a class="offer" href="${esc(o.url || "https://carriere.homelab.lan")}" target="_blank" rel="noopener"><span class="score">${esc(o.score)}</span><b>${esc(o.titre)}</b><span>${esc(o.entreprise || "")}${o.ville ? " · " + esc(o.ville) : ""}${o.contrat ? " · " + esc(o.contrat) : ""}</span></a>`).join("")) +
     `<button class="btn ghost" data-act="carriere-scan" data-target="radar" data-label="Relancer le scan Career Radar maintenant ? Les nouvelles offres arriveront sur Discord." ${s.scan_running ? "disabled" : ""}>${s.scan_running ? "Scan en cours…" : "Relancer le scan"}</button>`;
 }

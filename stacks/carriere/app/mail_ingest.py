@@ -168,6 +168,9 @@ class _AlertHTMLParser(HTMLParser):
         return compact[:max_chars]
 
 
+SCORE_SEUIL_IGNORE = 55  # mis à jour depuis les réglages par main.py
+
+
 def _decode_mime_header(value: str | None) -> str:
     if not value:
         return ""
@@ -545,7 +548,7 @@ def ingest_email_offers(cur, offers: list[dict[str, Any]]) -> dict[str, Any]:
                     duree_semaines_max = COALESCE(duree_semaines_max, %s),
                     date_debut_stage = COALESCE(date_debut_stage, %s),
                     date_fin_stage = COALESCE(date_fin_stage, %s),
-                    statut = CASE WHEN score_ia IS NULL AND %s < 55 AND statut = 'À voir' THEN 'Ignorée' ELSE statut END,
+                    statut = CASE WHEN score_ia IS NULL AND %s < %s AND statut = 'À voir' THEN 'Ignorée' ELSE statut END,
                     updated_at = NOW()
                 WHERE id = (SELECT id FROM offres WHERE dedup_hash = %s ORDER BY id ASC LIMIT 1)
                 """,
@@ -559,6 +562,7 @@ def ingest_email_offers(cur, offers: list[dict[str, Any]]) -> dict[str, Any]:
                     start_dt,
                     end_dt,
                     score_val,
+                    SCORE_SEUIL_IGNORE,
                     dh,
                 ),
             )

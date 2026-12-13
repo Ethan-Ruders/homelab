@@ -760,6 +760,14 @@ def _collect_sopra(client: httpx.Client, zones: dict[str, dict[str, Any]]) -> li
     return out
 
 
+_SECRET_PARAM_RE = re.compile(r"((?:app_(?:key|id)|client_secret|api_key|token)=)[^&\s'\"]+", re.I)
+
+
+def _sanitize_error(exc: Exception) -> str:
+    """Mask API secrets that httpx includes in error messages (request URL)."""
+    return _SECRET_PARAM_RE.sub(r"\1***", str(exc))[:220]
+
+
 def collect_all_offers(cur) -> dict[str, Any]:
     """Run all configured GPSE stage collectors and upsert rows into `offres`."""
     zones = ensure_zones_isochrones(cur, force_refresh=False)
@@ -789,7 +797,8 @@ def collect_all_offers(cur) -> dict[str, Any]:
                 summary["total_inserted"] += inserted
                 summary["total_upserted"] += upserted
             except Exception as exc:
-                logger.warning("Collector %s failed: %s", name, exc)
-                summary["sources"][name] = {"error": str(exc)[:220]}
+                safe_err = _sanitize_error(exc)
+                logger.warning("Collector %s failed: %s", name, safe_err)
+                summary["sources"][name] = {"error": safe_err}
 
     return summary
