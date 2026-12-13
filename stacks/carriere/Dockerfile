@@ -17,6 +17,7 @@ RUN pip install --no-cache-dir \
     tzdata==2025.2 \
  && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin carriere
 
+COPY --from=common --chown=root:root radar_common/ /app/radar_common/
 COPY --chown=root:root app/ /app/app/
 
 USER carriere

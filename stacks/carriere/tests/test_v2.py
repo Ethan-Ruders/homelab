@@ -76,3 +76,59 @@ def test_static_icons_served():
     c = TestClient(app)
     assert c.get("/manifest.webmanifest").status_code == 200
     assert c.get("/apple-touch-icon.png").headers["content-type"] == "image/png"
+
+
+def test_collect_job_runs_in_background(monkeypatch):
+    import time as _t
+
+    from app import main
+
+    monkeypatch.setenv("CARRIERE_INTERNAL_API_KEY", "k")
+
+    def fake_run(trigger):
+        _t.sleep(0.3)
+        return {"collect_id": 42, "run_summary": {"total_upserted": 3}, "unscored_offers": [], "pending_to_notify": [],
+                "scoring_context": {}}
+
+    monkeypatch.setattr(main, "_run_collect_offers", fake_run)
+    main._collect_jobs.clear()
+    c = TestClient(app)
+    r1 = c.post("/api/internal/collect-offers?mode=async", headers={"X-API-Key": "k"})
+    r2 = c.post("/api/internal/collect-offers?mode=async", headers={"X-API-Key": "k"})
+    assert r1.status_code == 202 and r1.json()["status"] == "running"
+    assert r2.json()["job_id"] == r1.json()["job_id"]  # une seule collecte à la fois
+    jid = r1.json()["job_id"]
+    for _ in range(50):
+        st = c.get(f"/api/internal/collect-offers/{jid}", headers={"X-API-Key": "k"}).json()
+        if st["status"] != "running":
+            break
+        _t.sleep(0.05)
+    assert st["status"] == "success" and st["collect_id"] == 42 and "unscored_offers" in st
+    ui = c.get(f"/api/ui/collect-offers/{jid}").json()
+    assert ui["run_summary"]["total_upserted"] == 3 and "unscored_offers" not in ui
+    assert c.get("/api/ui/collect-offers/inconnu").status_code == 404
+    # le mode synchrone (compatibilité) renvoie directement le résultat
+    assert c.post("/api/internal/collect-offers", headers={"X-API-Key": "k"}).json()["collect_id"] == 42
+
+
+def test_collect_job_error_is_reported(monkeypatch):
+    from app import main
+
+    monkeypatch.setenv("CARRIERE_INTERNAL_API_KEY", "k")
+    monkeypatch.setattr(main, "_run_collect_offers", lambda t: (_ for _ in ()).throw(RuntimeError("boom app_key=zz")))
+    main._collect_jobs.clear()
+    c = TestClient(app)
+    r = c.post("/api/internal/collect-offers", headers={"X-API-Key": "k"})
+    assert r.status_code == 500 and "zz" not in r.text
+
+
+def test_lba_recruiter_filter():
+    from app.companies_sync import _lba_recruiter_is_relevant
+
+    assert _lba_recruiter_is_relevant("NOKIA NETWORKS FRANCE", "26.30Z", "0-0")  # taille inconnue ≠ micro
+    assert _lba_recruiter_is_relevant("RTE RESEAU DE TRANSPORT D ELECTRICITE", "35.12Z", "0-0")
+    assert not _lba_recruiter_is_relevant("PETITE SARL", "62.01Z", "1-2")
+    assert not _lba_recruiter_is_relevant("BUREAU VALLEE", "46.66Z", "20-49")
+    assert not _lba_recruiter_is_relevant("DARTY", "95.22Z", "50-99")
+    assert not _lba_recruiter_is_relevant("ORAJANE", "32.13Z", "0-0")
+    assert _lba_recruiter_is_relevant("SNCF RESEAU", "52.21Z", "20-49")

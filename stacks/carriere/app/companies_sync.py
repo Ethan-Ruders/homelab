@@ -845,6 +845,28 @@ def _sync_sirene_zone(
     return count
 
 
+# Tailles LBA : « 0-0 » veut dire « inconnue » (Nokia, Altran, RTE… y figurent), pas « 0 salarié ».
+_LBA_MICRO_SIZES = {"1-2", "3-5", "6-9"}
+# Hors NAF « tech », on ne garde que les secteurs où l'alternance informatique est crédible
+# (énergie, réseaux et télécoms, électronique, défense/aéro/naval, banque, administration,
+# transport ferroviaire, ingénierie/R&D, négoce et maintenance informatique).
+_LBA_IT_ADJACENT_NAF_PREFIXES = (
+    "35.", "42.22", "33.20", "61.", "26.", "27.", "64.", "84.", "52.21", "46.51", "95.11",
+    "71.", "72.", "30.1", "30.3", "30.4", "62.", "63.", "58.2", "70.22",
+)
+
+
+def _lba_recruiter_is_relevant(name: str, naf_code: str, size_str: str) -> bool:
+    """Recruteur LBA (déjà filtré sur les métiers informatiques par LBA) à ajouter comme entreprise ?"""
+    if _match_flagship(name):
+        return True
+    if size_str in _LBA_MICRO_SIZES:
+        return False
+    if naf_code in CORE_TECH_NAF or naf_code in MAJOR_TECH_NAF:
+        return True
+    return bool(naf_code) and naf_code.startswith(_LBA_IT_ADJACENT_NAF_PREFIXES)
+
+
 def _sync_lba_recruiters_zone(
     cur,
     client: httpx.Client,
@@ -918,12 +940,9 @@ def _sync_lba_recruiters_zone(
             matched_existing += 1
             continue
 
-        # Only insert standalone LBA recruiters if tech NAF & non-micro size (if size provided)
+        if not _lba_recruiter_is_relevant(name, naf_code, str(wp.get("size") or "")):
+            continue
         size_str = str(wp.get("size") or "")
-        if size_str in {"0-0", "1-2", "3-5", "6-9"}:
-            continue
-        if naf_code not in CORE_TECH_NAF and naf_code not in MAJOR_TECH_NAF and not _match_flagship(name):
-            continue
 
         addr = loc.get("address") or ""
         parts = addr.split()

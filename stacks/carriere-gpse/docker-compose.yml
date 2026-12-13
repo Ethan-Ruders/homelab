@@ -1,6 +1,10 @@
 services:
   homelab-carriere-gpse:
-    build: .
+    build:
+      context: .
+      # Code partagé avec l'autre radar (stacks/radar-common, copié à côté sur le serveur)
+      additional_contexts:
+        common: ../radar-common
     image: homelab-carriere-gpse:local
     container_name: homelab-carriere-gpse
     restart: unless-stopped

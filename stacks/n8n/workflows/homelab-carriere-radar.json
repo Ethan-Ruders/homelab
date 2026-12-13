@@ -43,11 +43,11 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://homelab-carriere:8000/api/internal/collect-offers",
+        "url": "http://homelab-carriere:8000/api/internal/collect-offers?mode=async",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
-          "timeout": 120000
+          "timeout": 30000
         }
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -74,7 +74,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        520,
+        1420,
         0
       ],
       "id": "hl-car-prep-score",
@@ -108,7 +108,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        780,
+        1680,
         0
       ],
       "id": "hl-car-if",
@@ -130,7 +130,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1040,
+        1940,
         -120
       ],
       "id": "hl-car-gemini",
@@ -162,7 +162,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1170,
+        2070,
         40
       ],
       "id": "hl-car-gemini-fallback",
@@ -186,7 +186,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1300,
+        2200,
         -120
       ],
       "id": "hl-car-parse-score",
@@ -208,7 +208,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1560,
+        2460,
         0
       ],
       "id": "hl-car-apply-scores",
@@ -229,7 +229,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1820,
+        2720,
         0
       ],
       "id": "hl-car-format-discord",
@@ -251,7 +251,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2080,
+        2980,
         0
       ],
       "id": "hl-car-post-discord",
@@ -272,7 +272,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2340,
+        3240,
         0
       ],
       "id": "hl-car-collect-ids",
@@ -294,7 +294,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2600,
+        3500,
         0
       ],
       "id": "hl-car-mark-notified",
@@ -304,6 +304,126 @@
           "id": "hlCarriereApiKey01",
           "name": "Homelab Carriere API Key"
         }
+      }
+    },
+    {
+      "id": "7fcf6010-1d1d-4915-a10b-ae5e605f0082",
+      "name": "Attendre 20 s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        460,
+        200
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 20,
+        "unit": "seconds"
+      },
+      "webhookId": "de1dc533-96f4-4f6e-883c-92ad817b2fd2"
+    },
+    {
+      "id": "12116186-8d5b-4551-a6d7-4a35141f92b0",
+      "name": "État de la collecte",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://homelab-carriere:8000/api/internal/collect-offers/{{ $json.job_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hlCarriereApiKey01",
+          "name": "Homelab Carriere API Key"
+        }
+      }
+    },
+    {
+      "id": "8681e619-c3ae-4b5c-b0a4-55c042f0b353",
+      "name": "Collecte en cours ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        860,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "45063db3-a1f6-46c2-b28d-557f0484fc95",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "running",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "71e61484-46a8-44e2-b2d6-c25e716f211f",
+      "name": "Collecte réussie ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1060,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "100841ef-fe83-47e3-b996-a1736f4f7a3b",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "success",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "267f5f06-967d-4ac4-a861-a4549ae77975",
+      "name": "Collecte en échec",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1260,
+        420
+      ],
+      "parameters": {
+        "errorMessage": "={{ 'Collecte Career Radar en échec : ' + ($json.error || $json.status) }}"
       }
     }
   ],
@@ -334,7 +454,7 @@
       "main": [
         [
           {
-            "node": "Préparer Scoring Gemini",
+            "node": "Collecte en cours ?",
             "type": "main",
             "index": 0
           }
@@ -448,6 +568,64 @@
         [
           {
             "node": "Marquer Offres Notifiées",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attendre 20 s": {
+      "main": [
+        [
+          {
+            "node": "État de la collecte",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "État de la collecte": {
+      "main": [
+        [
+          {
+            "node": "Collecte en cours ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collecte en cours ?": {
+      "main": [
+        [
+          {
+            "node": "Attendre 20 s",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collecte réussie ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collecte réussie ?": {
+      "main": [
+        [
+          {
+            "node": "Préparer Scoring Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collecte en échec",
             "type": "main",
             "index": 0
           }

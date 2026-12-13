@@ -6,6 +6,9 @@ import hmac
 import json
 import os
 from pathlib import Path
+import threading
+import time
+import uuid
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
@@ -852,9 +855,76 @@ def _run_collect_offers(trigger_type: str) -> dict[str, Any]:
         raise
 
 
-@app.post("/api/ui/collect-offers")
+# --- Collecte en arrière-plan -------------------------------------------------
+# Une collecte dure 30 s à plus de 2 min : elle tourne dans un thread, une seule à la
+# fois (un seul worker uvicorn, registre en mémoire). n8n et l'interface lancent la
+# collecte puis interrogent son état.
+COLLECT_JOB_MAX_SECONDS = 15 * 60
+_collect_lock = threading.Lock()
+_collect_jobs: dict[str, dict[str, Any]] = {}
+
+
+def _job_view(job: dict[str, Any], *, full: bool) -> dict[str, Any]:
+    if job["status"] == "running" and time.time() - job["started"] > COLLECT_JOB_MAX_SECONDS:
+        job.update(status="error", error="Collecte bloquée depuis plus de 15 min", finished=time.time())
+    view = {
+        "job_id": job["id"],
+        "status": job["status"],
+        "trigger": job["trigger"],
+        "duree_s": round((job.get("finished") or time.time()) - job["started"]),
+    }
+    if job["status"] == "error":
+        view["error"] = job.get("error")
+    if job["status"] == "success":
+        res = job.get("result") or {}
+        view.update(res if full else {"collect_id": res.get("collect_id"), "run_summary": res.get("run_summary")})
+    return view
+
+
+def _collect_worker(job: dict[str, Any]) -> None:
+    try:
+        job["result"] = _run_collect_offers(job["trigger"])
+        job["status"] = "success"
+    except Exception as exc:  # noqa: BLE001 — l'erreur est déjà tracée dans `collectes`
+        job["status"] = "error"
+        job["error"] = _offers_collect._sanitize_error(exc)
+    finally:
+        job["finished"] = time.time()
+
+
+def start_collect_job(trigger: str) -> tuple[dict[str, Any], bool]:
+    """Lance une collecte, ou renvoie celle déjà en cours. Retourne (job, créé)."""
+    with _collect_lock:
+        for job in _collect_jobs.values():
+            if job["status"] == "running":
+                _job_view(job, full=False)  # applique le délai maximal
+                if job["status"] == "running":
+                    return job, False
+        job = {"id": uuid.uuid4().hex[:12], "trigger": trigger, "status": "running", "started": time.time()}
+        _collect_jobs[job["id"]] = job
+        for old in sorted(_collect_jobs.values(), key=lambda j: j["started"])[:-10]:
+            _collect_jobs.pop(old["id"], None)
+        job["thread"] = threading.Thread(target=_collect_worker, args=(job,), name=f"collect-{job['id']}", daemon=True)
+        job["thread"].start()
+        return job, True
+
+
+def _get_job(job_id: str) -> dict[str, Any]:
+    job = _collect_jobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Collecte inconnue (l'appli a peut-être redémarré)")
+    return job
+
+
+@app.post("/api/ui/collect-offers", status_code=202)
 def ui_collect_offers():
-    return _run_collect_offers("ui_manual")
+    job, _ = start_collect_job("ui_manual")
+    return _job_view(job, full=False)
+
+
+@app.get("/api/ui/collect-offers/{job_id}")
+def ui_collect_status(job_id: str):
+    return _job_view(_get_job(job_id), full=False)
 
 
 @app.post("/api/internal/sync-companies", dependencies=[Depends(require_internal_key)])
@@ -881,8 +951,21 @@ def internal_sync_companies(force: bool = Query(default=False)):
 
 
 @app.post("/api/internal/collect-offers", dependencies=[Depends(require_internal_key)])
-def internal_collect_offers():
-    return _run_collect_offers("n8n_offers")
+def internal_collect_offers(mode: Literal["sync", "async"] = Query(default="sync")):
+    """`mode=async` : renvoie tout de suite {job_id, status} ; `sync` (compatibilité) attend la fin."""
+    job, _ = start_collect_job("n8n_offers")
+    if mode == "async":
+        return JSONResponse(_job_view(job, full=False), status_code=202)
+    job["thread"].join(timeout=COLLECT_JOB_MAX_SECONDS)
+    if job["status"] != "success":
+        raise HTTPException(status_code=500, detail=job.get("error") or "Collecte inachevée")
+    return job["result"]
+
+
+@app.get("/api/internal/collect-offers/{job_id}", dependencies=[Depends(require_internal_key)])
+def internal_collect_status(job_id: str):
+    """État d'une collecte ; une fois terminée, contient le même résultat que le mode synchrone."""
+    return _job_view(_get_job(job_id), full=True)
 
 
 @app.post("/api/internal/apply-scores", dependencies=[Depends(require_internal_key)])

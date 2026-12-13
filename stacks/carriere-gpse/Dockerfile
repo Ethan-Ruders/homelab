@@ -15,7 +15,8 @@ RUN pip install --no-cache-dir \
     python-multipart==0.0.20 \
     && adduser --disabled-password --gecos "" appuser
 
-COPY --chown=appuser:appuser app/ /app/app/
+COPY --from=common --chown=root:root radar_common/ /app/radar_common/
+COPY --chown=root:root app/ /app/app/
 
 USER appuser
 

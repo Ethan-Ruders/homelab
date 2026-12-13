@@ -58,7 +58,6 @@ GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 ZONE_LABELS = {"loperhet": "Loperhet / Brest", "lannion": "Lannion", "rennes": "Rennes", "caen": "Caen"}
 ACTIVE_CANDIDATURE = ("Postulée", "Relancée", "En attente")
 SOURCE_LABELS = {
-    "france_travail": "France Travail",
     "lba": "La bonne alternance",
     "thales_workday": "Thales",
     "naval_group_rss": "Naval Group (RSS)",
@@ -364,7 +363,7 @@ def sources_status(cur, cfg: dict[str, Any] | None = None) -> list[dict[str, Any
                 if run["started_at"] >= datetime.now(PARIS) - timedelta(days=7):
                     fetched_7j += n
         stats = by_source.get(sid) or {}
-        if sid == "lba":  # les offres LBA sont enregistrées sous lba:<partenaire>
+        if sid == "lba":  # les offres LBA sont enregistrées sous lba:<partenaire> (dont France Travail)
             stats = {
                 "offres_7j": sum(v["offres_7j"] for k, v in by_source.items() if k.startswith("lba:")),
                 "offres_30j": sum(v["offres_30j"] for k, v in by_source.items() if k.startswith("lba:")),
@@ -381,8 +380,6 @@ def sources_status(cur, cfg: dict[str, Any] | None = None) -> list[dict[str, Any
         else:
             etat = "inconnue"
         note = ""
-        if sid == "france_travail" and not os.environ.get("FRANCE_TRAVAIL_CLIENT_ID"):
-            etat, note = "non_configuree", "Identifiants France Travail absents du .env"
         out.append({
             "id": sid,
             "label": label,

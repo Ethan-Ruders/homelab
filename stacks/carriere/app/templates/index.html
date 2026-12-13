@@ -1471,8 +1471,15 @@ document.getElementById("btn-collect").addEventListener("click", async () => {
   btn.disabled = true;
   btn.textContent = "Collecte en cours...";
   try {
-    const res = await api("/api/ui/collect-offers", { method: "POST" });
-    showToast(`Collecte terminée (${res.run_summary.total_upserted || 0} offres traitées)`);
+    let res = await api("/api/ui/collect-offers", { method: "POST" });
+    const t0 = Date.now();
+    while (res.status === "running") {
+      btn.textContent = `Collecte en cours… ${Math.round((Date.now() - t0) / 1000)} s`;
+      await new Promise((r) => setTimeout(r, 3000));
+      res = await api(`/api/ui/collect-offers/${res.job_id}`);
+    }
+    if (res.status !== "success") throw new Error(res.error || "collecte en échec");
+    showToast(`Collecte terminée (${(res.run_summary || {}).total_upserted || 0} offres traitées)`);
     await Promise.all([loadStats(), loadOffres(), loadSelection(), loadSpontanees(), loadEntreprises()]);
   } catch (err) {
     showToast("Erreur collecte : " + err.message);
