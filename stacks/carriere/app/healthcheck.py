@@ -219,7 +219,7 @@ def run_api_health_checks(cur) -> dict[str, Any]:
         def probe_capgemini() -> tuple[bool, int | None, str]:
             r = client.get(
                 CAPGEMINI_JOBS_URL,
-                params={"country": "fr-fr", "size": 1, "search": "Brest"},
+                params={"country_code": "fr-fr", "size": 1, "page": 1, "search": "Brest"},
                 headers={"Accept": "application/json"},
             )
             if r.status_code != 200:

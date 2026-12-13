@@ -33,7 +33,9 @@ ARKEA_RSS_URL = "https://cmarkea-recrute.talent-soft.com/Handlers/OfferRss.ashx"
 NAVAL_GROUP_RSS_URL = "https://dcns-recrute.talent-soft.com/Handlers/OfferRss.ashx"
 CEA_RSS_URL = "https://www.emploi.cea.fr/Handlers/OfferRss.ashx"
 ORANGE_SEARCH_URL = "https://orange.jobs/fr/fr/search-results"
-CAPGEMINI_JOBS_URL = "https://www.capgemini.com/fr-fr/wp-json/macs/v1/jobs"
+# Capgemini a remplacé son API WordPress (wp-json/macs/v1/jobs, 404 depuis déc. 2026)
+# par le backend « jobstream » utilisé par sa page d'offres (même schéma JSON).
+CAPGEMINI_JOBS_URL = "https://cg-jobstream-api.azurewebsites.net/api/job-search"
 OVH_SEARCH_URL = "https://careers.ovhcloud.com/search/"
 CLOUD_TEMPLE_CAREERS_URL = "https://www.cloud-temple.com/nous-rejoindre/"
 
@@ -1200,48 +1202,64 @@ def _collect_orange(client: httpx.Client, zones: dict[str, dict[str, Any]]) -> l
 def _collect_capgemini(client: httpx.Client, zones: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
-    for city in ("Brest", "Lannion", "Caen"):
-        resp = _request_with_retry(
-            client,
-            "GET",
-            CAPGEMINI_JOBS_URL,
-            params={"country": "fr-fr", "size": 50, "search": city},
-        )
-        resp.raise_for_status()
-        for j in resp.json().get("data") or []:
-            jid = str(j.get("id") or "").strip()
-            title = (j.get("title") or "").strip()
-            if not jid or jid in seen_ids or not title:
-                continue
-            ctype = str(j.get("contract_type") or "")
-            tcontrat = _classify_contract(title, ctype)
-            if not tcontrat:
-                continue
-            loc_str = f"{j.get('location') or ''} {city}"
-            zcode, trajet = _detect_zone_and_trajet(None, None, loc_str, zones)
-            if not zcode:
-                continue
-            desc = (j.get("description_stripped") or "").strip() or _clean_html(j.get("description") or "")
-            if not _is_relevant_domain(title, desc):
-                continue
-            seen_ids.add(jid)
-            url = (j.get("apply_job_url") or "https://www.capgemini.com/fr-fr/carrieres/").strip()
-            out.append({
-                "source": "capgemini_api",
-                "external_id": jid,
-                "siret": None,
-                "entreprise_nom": (j.get("brand") or "Capgemini").strip(),
-                "entreprise_resume": None,
-                "titre": title,
-                "type_contrat": tcontrat,
-                "zone": zcode,
-                "ville": (j.get("location") or city).strip(),
-                "trajet_tranche": trajet,
-                "url_directe": url,
-                "description": desc,
-                "date_publication": _parse_date(j.get("indexed_at")),
-            })
+    page_size = 50
+    for city in ("Brest", "Lannion", "Rennes", "Caen"):
+        for page in range(1, 4):
+            resp = _request_with_retry(
+                client,
+                "GET",
+                CAPGEMINI_JOBS_URL,
+                params={"country_code": "fr-fr", "size": page_size, "page": page, "search": city},
+            )
+            resp.raise_for_status()
+            jobs = resp.json().get("data") or []
+            for j in jobs:
+                item = _capgemini_item(j, city, zones, seen_ids)
+                if item:
+                    out.append(item)
+            if len(jobs) < page_size:
+                break
     return out
+
+
+def _capgemini_item(
+    j: dict[str, Any],
+    city: str,
+    zones: dict[str, dict[str, Any]],
+    seen_ids: set[str],
+) -> dict[str, Any] | None:
+    jid = str(j.get("id") or "").strip()
+    title = (j.get("title") or "").strip()
+    if not jid or jid in seen_ids or not title:
+        return None
+    ctype = str(j.get("contract_type") or "")
+    tcontrat = _classify_contract(title, ctype)
+    if not tcontrat:
+        return None
+    loc_str = f"{j.get('location') or ''} {city}"
+    zcode, trajet = _detect_zone_and_trajet(None, None, loc_str, zones)
+    if not zcode:
+        return None
+    desc = (j.get("description_stripped") or "").strip() or _clean_html(j.get("description") or "")
+    if not _is_relevant_domain(title, desc):
+        return None
+    seen_ids.add(jid)
+    url = (j.get("apply_job_url") or "https://www.capgemini.com/fr-fr/carrieres/").strip()
+    return {
+        "source": "capgemini_api",
+        "external_id": jid,
+        "siret": None,
+        "entreprise_nom": (j.get("brand") or "Capgemini").strip(),
+        "entreprise_resume": None,
+        "titre": title,
+        "type_contrat": tcontrat,
+        "zone": zcode,
+        "ville": (j.get("location") or city).strip(),
+        "trajet_tranche": trajet,
+        "url_directe": url,
+        "description": desc,
+        "date_publication": _parse_date(j.get("indexed_at")),
+    }
 
 
 def _collect_ovhcloud(
