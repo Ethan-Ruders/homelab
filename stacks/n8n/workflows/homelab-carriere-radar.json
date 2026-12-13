@@ -1,11 +1,6 @@
 {
-  "updatedAt": "2026-12-07T10:00:42.000Z",
-  "createdAt": "2026-11-22T23:49:10.511Z",
-  "id": "hlCarriereRadar1",
   "name": "Homelab - Radar Stages & Alternance (Discord)",
-  "description": null,
   "active": true,
-  "isArchived": false,
   "nodes": [
     {
       "parameters": {
@@ -637,47 +632,5 @@
     "executionOrder": "v1",
     "timezone": "Europe/Paris"
   },
-  "staticData": {
-    "node:Planification 09h & 18h": {
-      "recurrenceRules": [
-        null
-      ],
-      "recurrenceRuleSignatures": [
-        null
-      ]
-    }
-  },
-  "meta": null,
-  "nodeGroups": [],
-  "pinData": null,
-  "versionId": "7215681e-12e7-4fcc-a3a4-52e6fff65e0a",
-  "activeVersionId": "7215681e-12e7-4fcc-a3a4-52e6fff65e0a",
-  "versionCounter": 7,
-  "triggerCount": 1,
-  "sourceWorkflowId": null,
-  "tags": [],
-  "shared": [
-    {
-      "updatedAt": "2026-11-22T23:49:10.533Z",
-      "createdAt": "2026-11-22T23:49:10.533Z",
-      "role": "workflow:owner",
-      "workflowId": "hlCarriereRadar1",
-      "projectId": "oB0VvPc1yXcuhUR7",
-      "project": {
-        "updatedAt": "2026-06-14T14:46:16.281Z",
-        "createdAt": "2026-06-14T14:39:33.832Z",
-        "id": "oB0VvPc1yXcuhUR7",
-        "name": "ethan ruders <ethanruders@gmail.com>",
-        "type": "personal",
-        "icon": null,
-        "description": null,
-        "customTelemetryTags": [],
-        "creatorId": "19dadebe-bdbc-429e-983f-33163e5b0a31"
-      }
-    }
-  ],
-  "versionMetadata": {
-    "name": null,
-    "description": null
-  }
+  "tags": []
 }
