@@ -1026,7 +1026,7 @@ def _collect_adzuna(client: httpx.Client, zones: dict[str, dict[str, Any]]) -> l
     ]
     out: list[dict[str, Any]] = []
     for r in adzuna_src.iter_postings(client, ({k: v for k, v in q.items() if k != "_zone"} for q in queries),
-                                      pages=2, max_days_old=45):
+                                      pages=2, max_days_old=45, pause=2.5, retries=4, backoff_base=3.0):
         tcontrat = _classify_contract(r.title, title_only=True)
         if not tcontrat or not _is_relevant_domain(r.title, r.description):
             continue

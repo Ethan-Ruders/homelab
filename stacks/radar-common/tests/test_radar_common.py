@@ -74,6 +74,72 @@ def test_adzuna_without_credentials(monkeypatch):
         assert list(adzuna.iter_postings(c, [{"where": "Brest"}])) == []
 
 
+def test_request_with_retry_respects_retry_after(monkeypatch):
+    sleeps = []
+    calls = {"n": 0}
+    monkeypatch.setattr("radar_common.http.time.sleep", lambda s: sleeps.append(s))
+
+    def handler(request):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(503, headers={"Retry-After": "5"})
+        return httpx.Response(200, json={"ok": True})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as c:
+        r = request_with_retry(c, "GET", "https://example.test/", backoff_base=1.0)
+    assert r.status_code == 200 and sleeps == [5.0]
+
+
+def test_adzuna_tolerates_partial_503(monkeypatch):
+    monkeypatch.setenv("ADZUNA_APP_ID", "id")
+    monkeypatch.setenv("ADZUNA_APP_KEY", "key")
+
+    def handler(request):
+        if request.url.params.get("where") == "Brest":
+            return httpx.Response(503)
+        return httpx.Response(200, json={"results": [
+            {"id": 99, "title": "Stage cyber", "redirect_url": "https://a/99",
+             "description": "SOC", "company": {"display_name": "Acme"}, "location": {"display_name": "Rennes"}},
+        ]})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as c:
+        out = list(adzuna.iter_postings(
+            c, [{"where": "Brest"}, {"where": "Rennes"}], pause=0, retries=2, backoff_base=0,
+        ))
+    assert [p.id for p in out] == ["99"]
+
+
+def test_adzuna_raises_when_all_queries_fail(monkeypatch):
+    import pytest
+
+    monkeypatch.setenv("ADZUNA_APP_ID", "id")
+    monkeypatch.setenv("ADZUNA_APP_KEY", "key")
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503))) as c:
+        with pytest.raises(httpx.HTTPStatusError):
+            list(adzuna.iter_postings(
+                c, [{"where": "Brest"}, {"where": "Rennes"}], pause=0, retries=2, backoff_base=0,
+            ))
+
+
+def test_adzuna_raises_immediately_on_401(monkeypatch):
+    import pytest
+
+    monkeypatch.setenv("ADZUNA_APP_ID", "id")
+    monkeypatch.setenv("ADZUNA_APP_KEY", "key")
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        return httpx.Response(401)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as c:
+        with pytest.raises(httpx.HTTPStatusError):
+            list(adzuna.iter_postings(
+                c, [{"where": "Brest"}, {"where": "Rennes"}], pause=0, retries=2, backoff_base=0,
+            ))
+    assert calls["n"] == 1
+
+
 def test_smartrecruiters_keep_and_detail():
     detail_calls = []
 
