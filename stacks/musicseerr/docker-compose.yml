@@ -1,0 +1,25 @@
+name: musicseerr
+
+services:
+  musicseerr:
+    image: ghcr.io/habirabbu/musicseerr:latest
+    container_name: musicseerr
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
+    environment:
+      PUID: 1000
+      PGID: 1000
+      PORT: 8688
+      TZ: Europe/Paris
+    volumes:
+      - ./config:/app/config
+      - ./cache:/app/cache
+    networks:
+      - homelab-net
+
+networks:
+  homelab-net:
+    external: true

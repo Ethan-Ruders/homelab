@@ -1,4 +1,5 @@
 # Nextcloud : fichiers sur le HDD 4 To (/srv/nextcloud), copie nocturne sur le disque 1 To (/srv/nextcloud-copy).
+# Stockage externe « Musique » -> /srv/media/musique (disque dédié), lu par Jellyfin.
 # Accès uniquement LAN / WireGuard via https://cloud.homelab.lan (NPM, vhost dans stacks/core/npm-custom/http.conf).
 x-hardening: &hardening
   restart: unless-stopped
@@ -37,6 +38,8 @@ services:
     volumes:
       - nextcloud_html:/var/www/html
       - /srv/nextcloud/data:/var/www/html/data
+      - /srv/media/musique:/mnt/musique
+      - /srv/media/inbox:/mnt/musique-inbox
     depends_on:
       nextcloud-db:
         condition: service_healthy
@@ -58,6 +61,8 @@ services:
     volumes:
       - nextcloud_html:/var/www/html
       - /srv/nextcloud/data:/var/www/html/data
+      - /srv/media/musique:/mnt/musique
+      - /srv/media/inbox:/mnt/musique-inbox
     depends_on:
       - nextcloud
     networks:

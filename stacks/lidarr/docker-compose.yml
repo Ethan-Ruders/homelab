@@ -1,0 +1,26 @@
+name: lidarr
+
+services:
+  lidarr:
+    image: lscr.io/linuxserver/lidarr:latest
+    container_name: lidarr
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
+    environment:
+      PUID: 1000
+      PGID: 1000
+      TZ: Europe/Paris
+      UMASK: "002"
+    volumes:
+      - ./config:/config
+      - /srv/media/musique:/music
+      - /srv/media/downloads:/downloads
+    networks:
+      - homelab-net
+
+networks:
+  homelab-net:
+    external: true

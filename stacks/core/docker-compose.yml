@@ -25,6 +25,10 @@ services:
           - status.homelab.lan
           - carriere.homelab.lan
           - stages-gpse.homelab.lan
+          - jellyfin.homelab.lan
+          - lidarr.homelab.lan
+          - music.homelab.lan
+          - maloja.homelab.lan
 
   # --- DNS LOCAL & BLOQUEUR DE PUB ---
   adguard-home:

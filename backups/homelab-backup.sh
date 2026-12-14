@@ -100,6 +100,52 @@ if docker ps --format '{{.Names}}' | grep -qx immich-db; then
     docker exec immich-db pg_dump -U immich -Fc immich > "$STAGE/immich/immich.dump"
 fi
 
+# 3d. Jellyfin : configuration et bases seulement (ni médias, ni metadata, ni cache, ni logs)
+JF_DIR="/home/ethan/jellyfin-docker"
+if [ -d "$JF_DIR/config" ]; then
+    mkdir -p "$STAGE/jellyfin"
+    [ -f "$JF_DIR/docker-compose.yml" ] && cp -a "$JF_DIR/docker-compose.yml" "$STAGE/jellyfin/docker-compose.yml"
+    tar -C "$JF_DIR" -cf - \
+        --exclude='config/metadata' --exclude='config/log' --exclude='config/data/transcodes' \
+        --exclude='config/data/*.db' --exclude='config/data/*.db-*' --exclude='config/data/SQLiteBackups' \
+        config | tar -C "$STAGE/jellyfin" -xf -
+    for jf_db in "$JF_DIR"/config/data/*.db; do
+        [ -f "$jf_db" ] && backup_sqlite "$jf_db" "$STAGE/jellyfin/config/data/$(basename "$jf_db")"
+    done
+fi
+
+# 3e. Stack musique (Lidarr, MusicSeerr, Beets, Maloja : config et bases seulement, ni médias, ni logs, ni caches)
+if [ -d "/home/ethan/lidarr-docker" ]; then
+    mkdir -p "$STAGE/lidarr/config"
+    [ -f "/home/ethan/lidarr-docker/docker-compose.yml" ] && cp -a "/home/ethan/lidarr-docker/docker-compose.yml" "$STAGE/lidarr/docker-compose.yml"
+    [ -f "/home/ethan/lidarr-docker/config/config.xml" ] && cp -a "/home/ethan/lidarr-docker/config/config.xml" "$STAGE/lidarr/config/config.xml"
+    [ -d "/home/ethan/lidarr-docker/config/asp" ] && cp -a "/home/ethan/lidarr-docker/config/asp" "$STAGE/lidarr/config/asp"
+    [ -f "/home/ethan/lidarr-docker/config/lidarr.db" ] && backup_sqlite "/home/ethan/lidarr-docker/config/lidarr.db" "$STAGE/lidarr/config/lidarr.db"
+fi
+
+if [ -d "/home/ethan/musicseerr-docker" ]; then
+    mkdir -p "$STAGE/musicseerr/cache"
+    [ -f "/home/ethan/musicseerr-docker/docker-compose.yml" ] && cp -a "/home/ethan/musicseerr-docker/docker-compose.yml" "$STAGE/musicseerr/docker-compose.yml"
+    [ -d "/home/ethan/musicseerr-docker/config" ] && cp -a "/home/ethan/musicseerr-docker/config" "$STAGE/musicseerr/config"
+    [ -f "/home/ethan/musicseerr-docker/cache/library.db" ] && backup_sqlite "/home/ethan/musicseerr-docker/cache/library.db" "$STAGE/musicseerr/cache/library.db"
+fi
+
+if [ -d "/home/ethan/beets-docker" ]; then
+    mkdir -p "$STAGE/beets/config"
+    [ -f "/home/ethan/beets-docker/docker-compose.yml" ] && cp -a "/home/ethan/beets-docker/docker-compose.yml" "$STAGE/beets/docker-compose.yml"
+    [ -f "/home/ethan/beets-docker/config/config.yaml" ] && cp -a "/home/ethan/beets-docker/config/config.yaml" "$STAGE/beets/config/config.yaml"
+    [ -f "/home/ethan/beets-docker/config/musiclibrary.db" ] && backup_sqlite "/home/ethan/beets-docker/config/musiclibrary.db" "$STAGE/beets/config/musiclibrary.db"
+fi
+
+if [ -d "/home/ethan/maloja-docker" ]; then
+    mkdir -p "$STAGE/maloja/config/state"
+    [ -f "/home/ethan/maloja-docker/docker-compose.yml" ] && cp -a "/home/ethan/maloja-docker/docker-compose.yml" "$STAGE/maloja/docker-compose.yml"
+    [ -d "/home/ethan/maloja-docker/config/config" ] && cp -a "/home/ethan/maloja-docker/config/config" "$STAGE/maloja/config/config"
+    [ -d "/home/ethan/maloja-docker/config/state/auth" ] && cp -a "/home/ethan/maloja-docker/config/state/auth" "$STAGE/maloja/config/state/auth"
+    [ -d "/home/ethan/maloja-docker/config/state/import" ] && cp -a "/home/ethan/maloja-docker/config/state/import" "$STAGE/maloja/config/state/import"
+    [ -f "/home/ethan/maloja-docker/config/state/malojadb.sqlite" ] && backup_sqlite "/home/ethan/maloja-docker/config/state/malojadb.sqlite" "$STAGE/maloja/config/state/malojadb.sqlite"
+fi
+
 # 4. PKI & service configs
 if [ -d "/home/ethan/homelab-ca" ]; then
     cp -a "/home/ethan/homelab-ca" "$STAGE/homelab-ca"

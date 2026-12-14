@@ -1,0 +1,24 @@
+name: maloja
+
+services:
+  maloja:
+    image: krateng/maloja:latest
+    container_name: maloja
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 256
+    environment:
+      PUID: 1000
+      PGID: 1000
+      TZ: Europe/Paris
+      MALOJA_SKIP_SETUP: "yes"
+    volumes:
+      - ./config:/config
+    networks:
+      - homelab-net
+
+networks:
+  homelab-net:
+    external: true

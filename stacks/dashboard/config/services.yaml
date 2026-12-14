@@ -6,6 +6,10 @@ groups:
     services:
       - {name: Nextcloud, url: https://cloud.homelab.lan, container: nextcloud, icon: Nc, color: 1, desc: "Fichiers, agenda & contacts"}
       - {name: Immich, url: https://photos.homelab.lan, container: immich-server, icon: Im, color: 2, desc: "Photos & vidéos"}
+      - {name: Jellyfin, url: https://jellyfin.homelab.lan, container: jellyfin, icon: Jf, color: 7, desc: "Films & séries"}
+      - {name: MusicSeerr, url: https://music.homelab.lan, container: musicseerr, icon: Ms, color: 7, desc: "Recherche & demandes musique"}
+      - {name: Lidarr, url: https://lidarr.homelab.lan, container: lidarr, icon: Ld, color: 3, desc: "Bibliothèque & sorties musique"}
+      - {name: Maloja, url: https://maloja.homelab.lan, container: maloja, icon: Mj, color: 2, desc: "Profil & stats d'écoute"}
       - {name: Vaultwarden, url: https://vault.homelab.lan, container: vaultwarden, icon: Vw, color: 3, desc: "Mots de passe"}
       - {name: PowerTrack, url: https://powertrack.homelab.lan, container: homelab-powertrack, icon: Pt, color: 4, desc: "Suivi powerlifting"}
       - {name: Career Radar, url: https://carriere.homelab.lan, container: homelab-carriere, icon: Cr, color: 5, desc: "Stages & alternances", widget: carriere}
@@ -37,5 +41,6 @@ disks:
   - {mount: /srv/nextcloud, label: Nextcloud}
   - {mount: /srv/immich, label: Immich}
   - {mount: /srv/nextcloud-copy, label: Copie Nextcloud}
+  - {mount: /srv/media, label: Musique}
 
 # Fiches de dépannage : ajoutées sous « help » d'un service, affichées dans sa vue détaillée.

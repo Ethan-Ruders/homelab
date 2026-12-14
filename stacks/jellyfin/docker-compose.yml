@@ -1,0 +1,32 @@
+# Jellyfin : films et séries, https://jellyfin.homelab.lan (LAN et WireGuard uniquement).
+# Pas de ForwardAuth Authelia : il casse les applis TV/mobiles ; Jellyfin a ses propres comptes.
+# Musique : /srv/media/musique (disque dédié de 1 To), alimentée par le dossier « Musique » de Nextcloud.
+# Sauvegarde nocturne : config et bases seulement (pas les médias, ni metadata/cache).
+# Mises à jour : Arcane, 5 h 30 (image :latest).
+name: jellyfin
+
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin
+    restart: unless-stopped
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 2g
+    pids_limit: 512
+    environment:
+      TZ: Europe/Paris
+      JELLYFIN_PublishedServerUrl: https://jellyfin.homelab.lan
+    volumes:
+      - ./config:/config
+      - ./cache:/cache
+      - /srv/media/musique:/media/musique:ro
+    networks:
+      - homelab-net
+
+networks:
+  homelab-net:
+    external: true

@@ -1,0 +1,18 @@
+directory: /music
+library: /config/musiclibrary.db
+
+import:
+  move: yes
+  copy: no
+  write: yes
+  autotag: yes
+  quiet: yes
+  quiet_fallback: asis
+  log: /config/import.log
+
+paths:
+  default: $albumartist/$album/$track - $title
+  singleton: $artist/Singles/$title
+  comp: Compilations/$album/$track - $title
+
+plugins: fetchart embedart scrub web

@@ -1,0 +1,26 @@
+name: beets
+
+services:
+  beets:
+    image: lscr.io/linuxserver/beets:latest
+    container_name: beets
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
+    environment:
+      PUID: 1000
+      PGID: 1000
+      TZ: Europe/Paris
+      UMASK: "002"
+    volumes:
+      - ./config:/config
+      - /srv/media/musique:/music
+      - /srv/media/inbox:/inbox
+    networks:
+      - homelab-net
+
+networks:
+  homelab-net:
+    external: true
