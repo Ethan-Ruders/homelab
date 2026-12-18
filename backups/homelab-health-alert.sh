@@ -71,11 +71,16 @@ rules = [
         "stream": '{job="npm", log_type="access", status=~"5.."}',
         "warn": 10,
         "crit": None,
+        # Copie nocturne Nextcloud (nextcloud-copy.timer, ~03:30 Paris) : mode maintenance
+        # attendu (503). Fenêtre 03:30-03:45 + 10 min de recul de la requête Loki.
+        "mute_paris": [("03:30", "03:55")],
     },
     {
         "id": "npm_4xx_burst",
-        "title": "Alerte sécurité : scan / rafale HTTP 401-403-404 sur NPM (10 min)",
-        "stream": '{job="npm", log_type="access", status=~"401|403|404"}',
+        "title": "Alerte sécurité : scan / rafale HTTP 401-403-404 depuis Internet sur NPM (10 min)",
+        # Seules les IP extérieures comptent : LAN, VPN WireGuard, réseaux Docker et
+        # loopback sont exclus (aperçus Nextcloud, pochettes, etc. = bruit interne).
+        "stream": r'{job="npm", log_type="access", status=~"401|403|404"} !~ "\\[Client (10\\.|127\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|::1\\]|f[cd][0-9a-f]{2}:|fe80:)"',
         "warn": 40,
         "crit": None,
     },
@@ -117,7 +122,23 @@ now_ns = int(now * 1_000_000_000)
 start_ns = int((now - window_sec) * 1_000_000_000)
 alerts = []
 
+def in_mute_window(rule):
+    windows = rule.get("mute_paris")
+    if not windows:
+        return False
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        hm = datetime.fromtimestamp(now, ZoneInfo("Europe/Paris")).strftime("%H:%M")
+    except Exception:
+        return False
+    return any(start <= hm < end for start, end in windows)
+
 for rule in rules:
+    if in_mute_window(rule):
+        if dryrun:
+            print(f"[DRY-RUN] {rule['id']}: fenêtre silencieuse (heure de Paris)", file=sys.stderr)
+        continue
     metric_query = f"sum(count_over_time({rule['stream']}[10m]))"
     try:
         res = loki_get("/loki/api/v1/query", {"query": metric_query, "time": str(now_ns)})
