@@ -129,3 +129,106 @@ def test_auto_update_skips_protected(monkeypatch):
     names = {s["container"] for s in started.get("todo", [])}
     assert "nextcloud" in names  # noms de conteneurs
     assert not names & main.PROTECTED
+
+
+def test_auto_update_skips_stopped_on_demand(monkeypatch):
+    """Un service à la demande arrêté n'est pas réveillé par la mise à jour de la nuit (bug Metabase du 18/12)."""
+    started = {}
+    monkeypatch.setattr(main.asyncio, "create_task", lambda coro: (started.setdefault("todo", coro.cr_frame.f_locals["todo"]), coro.close()))
+    main.state["bulk"] = None
+    main.start_bulk("automatique", auto=True)
+    names = {s["container"] for s in started.get("todo", [])}
+    assert "metabase" not in names
+    main.state["docker"]["metabase"] = {"state": "running", "status": "Up 5 minutes"}
+    main.state["bulk"] = None
+    started.clear()
+    main.start_bulk("automatique", auto=True)
+    assert "metabase" in {s["container"] for s in started.get("todo", [])}
+
+
+def _run_wait(monkeypatch, statuses, health=None, **kw):
+    """Joue wait_healthy sur une suite d'états Docker simulés (un par tour)."""
+    import asyncio
+    seq = iter(statuses)
+    clock = {"t": 0.0}
+
+    async def fake_sleep(s):
+        clock["t"] += s
+
+    async def fake_fetch(_c):
+        st = next(seq, statuses[-1])
+        return {"nextcloud": {"state": "running" if st else "exited", "status": st or "Exited (139)"}}
+
+    async def fake_run_source(name, coro):
+        main.state["docker"] = await coro
+
+    monkeypatch.setattr(main.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(main, "_clock", lambda: clock["t"])
+    monkeypatch.setattr(main, "fetch_docker", fake_fetch)
+    monkeypatch.setattr(main, "run_source", fake_run_source)
+    svc = {"name": "Nextcloud", "container": "nextcloud"}
+    if health is not None:
+        svc["health"] = "http://x/health"
+
+        async def fake_probe(_c, _s):
+            return health
+        monkeypatch.setattr(main, "probe_health", fake_probe)
+    return asyncio.run(main.wait_healthy(None, svc, **kw))
+
+
+def test_wait_healthy_needs_stability(monkeypatch):
+    assert _run_wait(monkeypatch, ["Up 5 seconds"] * 100, timeout=300, stable=90)
+    # en ligne 60 s puis plantage (cas Metabase) : échec
+    assert not _run_wait(monkeypatch, ["Up 5 seconds"] * 12 + [None], timeout=300, stable=90)
+    # jamais revenu : échec à l'expiration
+    assert not _run_wait(monkeypatch, [None], timeout=60, stable=30)
+    # santé Docker en démarrage puis healthy : réussite
+    assert _run_wait(monkeypatch, ["Up 5 seconds (health: starting)"] * 6 + ["Up 1 minute (healthy)"], timeout=300, stable=30)
+    # en ligne mais l'adresse de santé ne répond pas : échec
+    assert not _run_wait(monkeypatch, ["Up 5 seconds"], health=False, timeout=60, stable=30)
+
+
+def test_bulk_update_continues_after_failure(monkeypatch):
+    """Un échec n'arrête plus la série : les services suivants sont mis à jour, l'échec est signalé."""
+    import asyncio
+
+    class R:
+        status_code = 200
+
+    class C:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def post(self, *a, **k): return R()
+
+    results = {"nextcloud": False, "metabase": True}
+
+    async def fake_wait(_c, svc, **_k):
+        return results[svc["container"]]
+
+    async def noop(*a, **k):
+        return {}
+
+    rolled = []
+
+    async def fake_rollback(svc):
+        rolled.append(svc["container"])
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", C)
+    monkeypatch.setattr(main, "wait_healthy", fake_wait)
+    monkeypatch.setattr(main, "run_source", noop)
+    monkeypatch.setattr(main, "fetch_arcane", noop)
+    monkeypatch.setattr(main, "rollback_later", fake_rollback)
+    monkeypatch.setattr(main, "journal", lambda *a, **k: None)
+    todo = [{"name": "Nextcloud", "container": "nextcloud"}, {"name": "Metabase", "container": "metabase"}]
+    main.state["bulk"] = {"running": True, "total": 2, "done": [], "current": None, "failed": None,
+                          "failed_list": [], "started": 0, "auto": True}
+
+    async def go():
+        await main.bulk_update(todo, "automatique", auto=True)
+        await asyncio.sleep(0)
+    asyncio.run(go())
+    b = main.state["bulk"]
+    assert b["done"] == ["Metabase"]
+    assert b["failed"] == "Nextcloud"
+    assert rolled == ["nextcloud"]

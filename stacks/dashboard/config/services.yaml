@@ -1,5 +1,6 @@
 # Services affichés sur le tableau de bord.
 # container : nom du conteneur Docker suivi ; on_demand : arrêté volontairement la plupart du temps.
+# health : adresse interne (réseau homelab-net) qui doit répondre < 400 pour valider une mise à jour.
 # icon : 2 lettres ; color : 1 à 8 (palette du thème).
 groups:
   - name: Mes apps
@@ -32,7 +33,7 @@ groups:
     services:
       - {name: Gitea, url: https://gitea.homelab, container: gitea, icon: Gt, color: 3, desc: "Forge Git"}
       - {name: n8n, url: https://n8n.homelab, container: n8n, icon: n8, color: 2, desc: "Automatisations & alertes"}
-      - {name: Metabase, url: https://metabase.homelab, container: metabase, icon: Mb, color: 6, desc: "Exploration SQL", on_demand: true}
+      - {name: Metabase, url: https://metabase.homelab, container: metabase, icon: Mb, color: 6, desc: "Exploration SQL", on_demand: true, health: "http://metabase:3000/api/health"}
       - {name: Anisette, url: https://anisette.homelab, container: anisette, icon: An, color: 8, desc: "Serveur SideStore", on_demand: true}
 
 # Disques affichés (points de montage vus par node-exporter).

@@ -752,7 +752,7 @@ def night_summary(counts: dict) -> list[str]:
     b = state["bulk"]
     if b and b.get("auto") and b.get("ended") and time.time() - b["ended"] < 12 * 3600:
         if b.get("failed"):
-            lines.append(f"⚠️ Mises à jour automatiques : {len(b['done'])} faite(s), arrêt sur {b['failed']} (retour à la version d’avant)")
+            lines.append(f"⚠️ Mises à jour automatiques : {len(b['done'])} faite(s), échec pour {b['failed']} (retour à la version d’avant)")
         elif b["done"]:
             lines.append(f"⬆️ Mises à jour automatiques : {', '.join(b['done'])}")
     upd = (state["arcane"].get("summary") or {}).get("imagesWithUpdates")
@@ -1064,11 +1064,13 @@ def start_bulk(user: str, auto: bool = False) -> tuple[bool, str, str]:
     todo = []
     for svc in all_services():
         st, _ = service_status(svc)
+        if svc.get("on_demand") and st == "off":
+            continue  # service à la demande arrêté : on ne le réveille pas la nuit, il sera mis à jour à la main
         if "update" in allowed_actions(svc, st):  # jamais les services protégés ni ceux déjà en panne
             todo.append(svc)
     if not todo:
         return False, "rien à mettre à jour", "toutes les images"
-    state["bulk"] = {"running": True, "total": len(todo), "done": [], "current": None, "failed": None,
+    state["bulk"] = {"running": True, "total": len(todo), "done": [], "current": None, "failed": None, "failed_list": [],
                      "started": time.time(), "auto": auto}
     asyncio.create_task(bulk_update(todo, user, auto))
     return True, f"{len(todo)} service(s), un par un", "toutes les images"
@@ -1109,8 +1111,48 @@ async def rollback_later(svc: dict) -> None:
     journal("automatique", "rollback", svc["name"], "version d’avant introuvable, à vérifier", False)
 
 
+UPDATE_TIMEOUT = 300  # s laissées à un service pour redevenir sain après sa mise à jour
+UPDATE_STABLE = 90    # s pendant lesquelles il doit rester sain (attrape les plantages juste après le démarrage)
+_clock = time.monotonic  # remplaçable dans les tests
+
+
+async def probe_health(c: httpx.AsyncClient, svc: dict) -> bool:
+    """Requête HTTP vers l'adresse interne de santé du service, si la config en donne une (clé health)."""
+    url = svc.get("health")
+    if not url:
+        return True
+    try:
+        r = await c.get(url, timeout=5.0)
+        return r.status_code < 400
+    except httpx.HTTPError:
+        return False
+
+
+async def wait_healthy(c: httpx.AsyncClient, svc: dict, timeout: float = UPDATE_TIMEOUT,
+                       stable: float = UPDATE_STABLE, every: float = 5.0) -> bool:
+    """Vrai si le service redevient sain (en ligne, santé Docker « healthy » s'il en a une, adresse de santé
+    qui répond) puis le reste pendant `stable` secondes. Faux s'il ne revient pas avant `timeout`."""
+    deadline = _clock() + timeout
+    healthy_since = None
+    while _clock() < deadline:
+        await asyncio.sleep(every)
+        await run_source("docker", fetch_docker(c))
+        st, label = service_status(svc)
+        ok = st == "ok" and await probe_health(c, svc)
+        if not ok:
+            if healthy_since is not None:  # était sain puis est retombé : plantage après démarrage
+                return False
+            continue
+        if healthy_since is None:
+            healthy_since = _clock()
+        elif _clock() - healthy_since >= stable:
+            return True
+    return False
+
+
 async def bulk_update(todo: list[dict], user: str, auto: bool = False) -> None:
-    """Met à jour les services un par un ; s'arrête au premier qui ne revient pas en ligne."""
+    """Met à jour les services un par un. Un service qui ne redevient pas sain est signalé (et remis à sa
+    version d'avant en automatique), puis on passe au suivant."""
     h = {"X-Api-Key": ARCANE_KEY}
     b = state["bulk"]
     try:
@@ -1124,19 +1166,14 @@ async def bulk_update(todo: list[dict], user: str, auto: bool = False) -> None:
                     r = await c.post(f"{ARCANE_URL}/api/agents/0/containers/{cid}/update", headers=h)
                     ok = r.status_code < 300
                 if ok:
-                    for _ in range(18):  # jusqu'à 90 s pour revenir en ligne
-                        await asyncio.sleep(5)
-                        await run_source("docker", fetch_docker(c))
-                        st, _ = service_status(svc)
-                        if st == "ok":
-                            break
-                    ok = service_status(svc)[0] == "ok"
-                journal(user, "update", svc["name"], "mis à jour" if ok else "échec, mises à jour groupées arrêtées", ok)
+                    ok = await wait_healthy(c, svc)
+                journal(user, "update", svc["name"], "mis à jour" if ok else "échec, service suivant", ok)
                 if not ok:
-                    b["failed"] = svc["name"]
-                    if auto:
-                        asyncio.create_task(rollback_later(svc))
-                    break
+                    b["failed_list"].append(svc["name"])
+                    b["failed"] = ", ".join(b["failed_list"])
+                    asyncio.create_task(rollback_later(svc))  # automatique ou à la main : on ne laisse pas un service cassé
+                    bump()
+                    continue
                 b["done"].append(svc["name"])
                 bump()
             await run_source("arcane", fetch_arcane(c))

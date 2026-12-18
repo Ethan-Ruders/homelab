@@ -225,7 +225,7 @@ function renderUpdates(s) {
   if (b && b.running) {
     bulk = `<p class="muted">Mise à jour groupée : ${b.done.length}/${b.total}${b.current ? ` · en cours : ${esc(b.current)}` : ""}</p><div class="progress"><i style="width:${(b.done.length / b.total) * 100}%"></i></div>`;
   } else if (b && b.ended && Date.now() / 1000 - b.ended < 3600) {
-    bulk = `<p class="muted">Dernière mise à jour groupée : ${b.done.length}/${b.total} faite(s)${b.failed ? ` · <b>arrêtée sur ${esc(b.failed)}</b>` : ""}.</p>`;
+    bulk = `<p class="muted">Dernière mise à jour groupée : ${b.done.length}/${b.total} faite(s)${b.failed ? ` · <b>échec : ${esc(b.failed)}</b>` : ""}.</p>`;
   }
   if (b && b.running && b.auto) bulk = bulk.replace("Mise à jour groupée", "Mise à jour automatique");
   const auto = s.auto_update ? `<p class="muted">Automatiques chaque nuit à ${esc(s.auto_update.replace(":", " h "))}, une par une ; en cas d’échec, retour à la version d’avant.</p>` : "";

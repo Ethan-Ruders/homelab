@@ -22,7 +22,7 @@ services:
     image: metabase/metabase:latest
     container_name: metabase
     restart: "no"
-    mem_limit: 512m
+    mem_limit: 1536m
     pids_limit: 256
     security_opt:
       - no-new-privileges:true
@@ -33,6 +33,7 @@ services:
       MB_DB_USER: ${POSTGRES_USER}
       MB_DB_PASS: ${POSTGRES_PASSWORD}
       MB_DB_HOST: db-force
+      JAVA_OPTS: "-Xmx1g"
     networks:
       - homelab-net
       - db-net
